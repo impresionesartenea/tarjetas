@@ -1,7 +1,7 @@
 // Guarda la app en el móvil para que abra al instante (la música siempre necesita internet).
-const CACHE = "tarjetas-v1";
+const CACHE = "tarjetas-v2";
 const FILES = ["./", "index.html", "styles.css", "app.js", "jsQR.js", "manifest.webmanifest",
-               "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+               "icon-192.png", "icon-512.png", "apple-touch-icon.png", "share-qr.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

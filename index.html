@@ -20,7 +20,10 @@
 <section id="home" class="screen active">
   <header class="top">
     <div class="brand"><span class="dot"></span>Tarjetas musicales</div>
-    <button class="icon-btn" id="btnSettings" aria-label="Ajustes">⚙︎</button>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnShare" aria-label="Compartir la app"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+      <button class="icon-btn" id="btnSettings" aria-label="Ajustes">⚙︎</button>
+    </div>
   </header>
   <div class="hero">
     <div class="rings big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -79,6 +82,32 @@
   <div class="actions">
     <button class="btn ghost" id="btnReveal">Revelar canción</button>
     <button class="btn accent" id="btnNext">Escanear siguiente</button>
+  </div>
+</section>
+
+<!-- ============ COMPARTIR ============ -->
+<section id="share" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnShareClose" aria-label="Volver">‹</button>
+    <div class="brand small">Compartir la app</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="scroll share-body">
+    <p class="muted center">Para que otra persona la tenga en su móvil:</p>
+    <div class="qr-box" id="qrBox">
+      <img id="shareQr" src="share-qr.png" alt="Código QR con la dirección de la app">
+    </div>
+    <p class="center small muted" id="qrHint">Que lo escanee con la cámara de su móvil</p>
+    <div class="url-pill" id="shareUrl"></div>
+    <div class="share-actions">
+      <button class="btn accent" id="btnNativeShare">Compartir…</button>
+      <button class="btn ghost" id="btnCopyLink">Copiar enlace</button>
+    </div>
+    <div class="card">
+      <h3>Después, en su iPhone</h3>
+      <p class="muted small">Abrir el enlace en <b>Safari</b> → botón <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>.
+        En Android: menú ⋮ de Chrome → <b>Instalar app</b> o <b>Añadir a pantalla de inicio</b>.</p>
+    </div>
   </div>
 </section>
 

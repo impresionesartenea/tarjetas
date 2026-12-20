@@ -391,7 +391,41 @@ async function loadDevices() {
   } catch (e) { toast(e.message); }
 }
 
+// ------------------------------------------------------------------ compartir la app
+// El QR de share-qr.png apunta a esta dirección; si la app se publica en otra, se oculta el QR.
+const QR_URL = "https://impresionesartenea.github.io/tarjetas/";
+function openShare() {
+  const url = redirectUri();
+  $("#shareUrl").textContent = url.replace(/^https?:\/\//, "");
+  const qrOk = url === QR_URL;
+  $("#qrBox").hidden = !qrOk;
+  $("#qrHint").hidden = !qrOk;
+  $("#btnNativeShare").hidden = !navigator.share;
+  show("share");
+}
+async function copyLink() {
+  const url = redirectUri();
+  try { await navigator.clipboard.writeText(url); toast("Enlace copiado."); }
+  catch {
+    const r = document.createRange(); r.selectNodeContents($("#shareUrl"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    toast("Mantén pulsado el enlace para copiarlo.");
+  }
+}
+async function nativeShare() {
+  const url = redirectUri();
+  try {
+    await navigator.share({ title: "Tarjetas musicales", text: "Escanea las cartas y adivina el año de cada canción:", url });
+  } catch (e) {
+    if (e.name !== "AbortError") copyLink();   // si el usuario cierra el menú no hacemos nada
+  }
+}
+
 // ------------------------------------------------------------------ eventos
+$("#btnShare").addEventListener("click", openShare);
+$("#btnShareClose").addEventListener("click", () => show("home"));
+$("#btnNativeShare").addEventListener("click", nativeShare);
+$("#btnCopyLink").addEventListener("click", copyLink);
 $("#btnScan").addEventListener("click", startScan);
 $("#btnNext").addEventListener("click", startScan);
 $("#btnScanClose").addEventListener("click", () => { stopScan(); show(current ? "playing" : "home"); });

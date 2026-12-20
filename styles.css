@@ -5,6 +5,7 @@
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
@@ -114,6 +115,19 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
 .copy-row input, .copy-row select { flex: 1; min-width: 0; }
 .status { margin: 0; font-weight: 600; }
 .status.on { color: var(--green); }
+
+/* ---------- compartir ---------- */
+.top-actions { display: flex; gap: 8px; }
+.icon-btn svg { display: block; }
+.share-body { display: flex; flex-direction: column; align-items: stretch; }
+.center { text-align: center; }
+.qr-box { align-self: center; background: #fff; border-radius: 22px; padding: 14px; margin: 8px 0 6px;
+  width: min(68vw, 280px); box-shadow: 0 0 0 4px var(--accent), 0 0 40px rgba(255,46,147,.35); }
+.qr-box img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.url-pill { align-self: center; background: var(--panel2); border-radius: 999px; padding: 9px 16px; font-size: 13px;
+  color: var(--txt); margin: 10px 0 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  -webkit-user-select: all; user-select: all; }
+.share-actions { display: grid; gap: 10px; width: 100%; max-width: 420px; align-self: center; }
 
 .toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 24px); transform: translateX(-50%); max-width: 90vw;
   background: #2b2b36; color: #fff; padding: 12px 18px; border-radius: 14px; font-size: 14px; z-index: 10;
