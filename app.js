@@ -51,7 +51,7 @@ function parseCode(text) {
   if (m) {
     try {
       const o = JSON.parse(b64urlToText(m[1]));
-      return { spotify: o.s || "", deezer: o.d ? String(o.d) : "", artist: o.a || "", title: o.t || "" };
+      return { spotify: o.s || "", deezer: o.d ? String(o.d) : "", artist: o.a || "", title: o.t || "", year: o.y || "" };
     } catch { /* sigue probando */ }
   }
   m = /[#&?]s=([A-Za-z0-9]{22})/.exec(text) || /open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})/.exec(text)
@@ -219,7 +219,20 @@ function silentWav() {
   return "data:audio/wav;base64," + btoa(String.fromCharCode(...new Uint8Array(buf)));
 }
 const SILENCE = silentWav();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// En iPhone, el sonido de esta página y la cámara pueden «quitarle» el audio a Spotify (iOS lo pausa).
+// En modo Spotify la página no suena nada y se declara «ambient» (mezclable): así no interrumpe a otras apps.
+function setAudioSession(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* Safari antiguo */ }
+}
+function releasePageAudio() {
+  try { audio.pause(); audio.removeAttribute("src"); audio.load(); } catch { /* nada */ }
+}
+
 function unlockAudio() {
+  if (getMode() === "spotify") { setAudioSession("ambient"); return; }   // nada de sonido propio con Spotify
+  setAudioSession("playback");
   if (unlockAudio.done) return;
   unlockAudio.done = true;
   audio.src = SILENCE;
@@ -246,8 +259,16 @@ async function handleCode(text, forceEngine) {
   if (!card) { toast("Este QR no es de una carta de canción."); show("home"); return; }
   if (card.error) { toast(card.error, 5000); show("home"); return; }
 
+  // modo partida: ¿esta carta ya ha salido? (no se dice cuál, para no destripar la canción)
+  const key = cardKey(card);
+  if (gameActive() && key && (game.played || []).includes(key) && !forceEngine) {
+    if (!confirm("¡Esta carta ya ha salido en esta partida!\n\n¿Quieres ponerla igualmente? (Cancelar = escanear otra)")) {
+      startScan();
+      return;
+    }
+  }
   audio.pause();
-  current = { card };
+  current = { card, key };
   show("playing");
   $("#reveal").hidden = true;
   $("#errorBox").hidden = true;
@@ -273,10 +294,28 @@ async function handleCode(text, forceEngine) {
       else if (card.deezer) { const dz = await deezerTrack(card.deezer); meta = await sp.find(dz.artist, dz.title); }
       else meta = await sp.find("", "", card.query);
       current.meta = meta;
+      // La cámara acaba de apagarse: iOS tarda un momento en soltar el modo «grabar». Esperamos, mandamos la
+      // canción a Spotify y comprobamos que de verdad suena; si iOS la ha pausado, se vuelve a pedir.
+      releasePageAudio();
+      setAudioSession("ambient");
+      $("#playSub").textContent = "Mandando la canción a Spotify…";
+      await sleep(Date.now() - (stopScan.at || 0) < 1500 ? 900 : 150);
       await sp.play(meta.uri);
+      let playing = false;
+      for (let i = 0; i < 3 && !playing; i++) {
+        await sleep(1200);
+        const st = await sp.api("/me/player").catch(() => null);
+        playing = !!st?.is_playing && st?.item?.uri === meta.uri;
+        if (!playing) await (st?.item?.uri === meta.uri ? sp.resume() : sp.play(meta.uri)).catch(() => {});
+      }
       setPlaying(true);
       $("#playTitle").textContent = "Sonando…";
       $("#playSub").textContent = "¿De qué año es?";
+      if (!playing) {
+        showError("Spotify ha recibido la canción pero el iPhone la ha pausado. Pulsa ▶ para reanudarla "
+          + "(o abre Spotify un momento y vuelve).", { openSpotify: true });
+        setPlaying(false);
+      }
     } else {
       let meta;
       if (card.deezer) meta = await deezerTrack(card.deezer);
@@ -303,6 +342,8 @@ async function handleCode(text, forceEngine) {
         $("#btnPlayPause").classList.add("big-play");
       }
     }
+    remember(card, current.meta);   // historial y cartas ya salidas
+    if (card.free && current.meta) fixYearLater(card, current.meta);   // sin carta: año original (MusicBrainz)
     gameTurnStart();          // modo partida: turno, temporizador y «Acertó / Falló»
   } catch (e) {
     $("#playTitle").textContent = "No se pudo reproducir";
@@ -358,9 +399,13 @@ async function startScan() {
 }
 function stopScan() {
   clearTimeout(scanTimer);
-  if (stream) stream.getTracks().forEach((t) => t.stop());
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stopScan.at = Date.now(); }
   stream = null;
-  $("#video").srcObject = null;
+  const v = $("#video");
+  v.pause();
+  v.srcObject = null;
+  v.removeAttribute("src");
+  v.load();                                     // suelta del todo la cámara (y el modo «grabar» de iOS)
 }
 
 // ------------------------------------------------------------------ ajustes
@@ -441,6 +486,7 @@ function startGame() {
   game.players.forEach((p) => { p.cards = 1; p.tokens = 2; });
   game.turn = 0;
   game.active = true;
+  game.played = [];
   saveGame(); renderGame();
   toast(`¡Empieza ${game.players[0].name}! Cada uno pone su primera tarjeta con el año a la vista.`, 4000);
 }
@@ -533,6 +579,177 @@ $("#btnHit").addEventListener("click", () => judgeTurn(true));
 $("#btnMiss").addEventListener("click", () => judgeTurn(false));
 $("#btnWinnerOk").addEventListener("click", () => { $("#winner").hidden = true; renderGame(); show("game"); });
 
+// ------------------------------------------------------------------ historial y cartas ya salidas
+function normTxt(t) { return (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, ""); }
+function cardKey(card) {
+  if (!card) return "";
+  if (card.spotify) return "s:" + card.spotify;
+  if (card.deezer) return "d:" + card.deezer;
+  if (card.artist || card.title) return "t:" + normTxt(card.artist) + "|" + normTxt(card.title);
+  return card.query ? "q:" + normTxt(card.query) : "";
+}
+function remember(card, meta) {
+  const key = cardKey(card);
+  if (gameActive() && key) {
+    game.played = game.played || [];
+    if (!game.played.includes(key)) game.played.push(key);
+    saveGame();
+  }
+  const h = store.get("history", []);
+  h.unshift({ k: key, a: meta?.artist || card.artist || "", t: meta?.title || card.title || "",
+              y: card.year || meta?.year || "", at: Date.now(), g: gameActive() });
+  store.set("history", h.slice(0, 300));
+}
+function renderHistory() {
+  const h = store.get("history", []);
+  const onlyGame = $("#histGame").classList.contains("on") && gameActive();
+  const list = onlyGame ? h.filter((x) => game.played?.includes(x.k)) : h;
+  $("#histCount").textContent = `${list.length} canci${list.length === 1 ? "ón" : "ones"}`;
+  $("#histList").innerHTML = list.map((x) => `<div class="hist-row"><span class="hy">${esc(x.y || "—")}</span>
+      <span class="ht"><b>${esc(x.a)}</b><br><small>${esc(x.t)}</small></span></div>`).join("")
+    || '<p class="muted small center">Todavía no ha sonado ninguna canción.</p>';
+}
+$("#btnHistory").addEventListener("click", () => { renderHistory(); show("history"); });
+$("#btnGameHistory").addEventListener("click", () => { $("#histGame").classList.add("on"); renderHistory(); show("history"); });
+$("#btnHistClose").addEventListener("click", () => show(gameActive() ? "game" : "home"));
+$("#histGame").addEventListener("click", (e) => { e.currentTarget.classList.toggle("on"); renderHistory(); });
+$("#btnHistClear").addEventListener("click", () => {
+  if (confirm("¿Borrar todo el historial de canciones?")) { store.set("history", []); renderHistory(); }
+});
+
+// Año ORIGINAL (MusicBrainz): sin carta impresa no hay año fiable; Deezer/Spotify suelen dar el del recopilatorio.
+async function originalYear(artist, title) {
+  const a = (artist || "").split(/,| feat\.?| ft\.?| & | y /i)[0].trim();
+  const t = (title || "").replace(/\s*[\(\[].*?[\)\]]/g, "").replace(/\s+-\s+.*(remaster|version|edit|mix|live|directo).*/i, "").trim();
+  if (!a || !t) return "";
+  const esc = (x) => x.replace(/([+\-&|!(){}\[\]^"~*?:\\/])/g, "\\$1");
+  const q = `recording:"${esc(t)}" AND artist:"${esc(a)}"`;
+  for (let attempt = 0; attempt < 4; attempt++) {            // MusicBrainz a veces responde «ocupado» (503)
+    try {
+      const r = await fetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=50&query=${encodeURIComponent(q)}`);
+      if (r.status === 503 || r.status === 429) { await sleep(1500 * (attempt + 1)); continue; }
+      if (!r.ok) return "";
+      const d = await r.json();
+      const na = normTxt(a), nt = normTxt(t);
+      const years = (d.recordings || []).filter((x) => x.score >= 80 && normTxt(x.title.replace(/\s*[\(\[].*?[\)\]]/g, "")) === nt
+          && normTxt((x["artist-credit"] || []).map((c) => (c.name || "") + (c.joinphrase || "")).join("")).includes(na))
+        .map((x) => +yearOf(x["first-release-date"])).filter((y) => y > 1900);
+      return years.length ? String(Math.min(...years)) : "";
+    } catch { await sleep(1000); }
+  }
+  return "";
+}
+// en segundo plano: corrige el año mostrado y el del historial cuando llega la respuesta
+async function fixYearLater(card, meta) {
+  const y = await originalYear(meta.artist, meta.title);
+  if (!y || (meta.year && +y >= +meta.year)) return;
+  meta.year = y; meta.source = "MusicBrainz"; card.year = y;
+  const h = store.get("history", []);
+  const e = h.find((x) => x.k === cardKey(card));
+  if (e) { e.y = y; store.set("history", h); }
+  if (current?.meta === meta && !$("#reveal").hidden) $("#btnReveal").click(), $("#btnReveal").click();   // refresca
+}
+// ------------------------------------------------------------------ jugar sin cartas (playlist al azar)
+let freeDeck = store.get("freeDeck", null);      // {name, cards:[...], pos}
+function freeActive() { return !!(freeDeck && freeDeck.cards?.length); }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+async function loadDeezerPlaylist(id) {
+  const p = await jsonp(`https://api.deezer.com/playlist/${id}`);
+  const cards = [];
+  let next = `https://api.deezer.com/playlist/${id}/tracks?limit=100`, pages = 0;
+  while (next && pages < 10) {
+    const d = await jsonp(next);
+    for (const t of d.data || []) if (t.id && t.readable !== false)
+      cards.push({ deezer: String(t.id), artist: t.artist?.name || "", title: t.title_short || t.title || "" });
+    next = d.next; pages++;
+  }
+  return { name: p.title || "Playlist de Deezer", cards };
+}
+async function loadSpotifyPlaylist(id) {
+  if (!sp.connected) throw new Error("Para usar una playlist de Spotify, conecta Spotify en Ajustes.");
+  const p = await sp.api(`/playlists/${id}?fields=name`);
+  const cards = [];
+  let path = `/playlists/${id}/items?limit=50`;
+  for (let i = 0; path && i < 40; i++) {
+    const d = await sp.api(path);
+    for (const it of d.items || []) {
+      const t = it.item || it.track;
+      if (t?.id && t.type === "track") cards.push({ spotify: t.id, artist: (t.artists || []).map((a) => a.name).join(", "), title: t.name });
+    }
+    path = d.next ? d.next.replace("https://api.spotify.com/v1", "") : null;
+  }
+  return { name: p?.name || "Playlist de Spotify", cards };
+}
+async function startFree(loader, label) {
+  $("#freeStatus").textContent = `Cargando ${label}…`;
+  try {
+    const { name, cards } = await loader();
+    if (!cards.length) throw new Error("Esa playlist no tiene canciones que se puedan reproducir.");
+    freeDeck = { name, cards: shuffle(cards), pos: 0 };
+    store.set("freeDeck", freeDeck);
+    renderFree();
+    toast(`«${name}»: ${cards.length} canciones mezcladas. ¡A jugar!`);
+  } catch (e) { $("#freeStatus").textContent = e.message || String(e); }
+}
+function renderFree() {
+  const on = freeActive();
+  $("#freeDeckBox").hidden = !on;
+  if (on) {
+    const left = freeDeck.cards.length - freeDeck.pos;
+    $("#freeName").textContent = freeDeck.name;
+    $("#freeLeft").textContent = `${left} de ${freeDeck.cards.length} canciones por sonar`;
+    $("#btnFreeNext").disabled = left <= 0;
+  }
+  $("#freeStatus").textContent = on ? "" : $("#freeStatus").textContent;
+  $("#btnNext").textContent = on && current?.free ? "Siguiente canción" : "Escanear siguiente";
+}
+function freeNext() {
+  if (!freeActive()) return;
+  if (freeDeck.pos >= freeDeck.cards.length) { toast("Se han acabado las canciones. Vuelve a mezclar o carga otra playlist."); return; }
+  const card = { ...freeDeck.cards[freeDeck.pos++], free: true };
+  store.set("freeDeck", freeDeck);
+  unlockAudio();
+  handleCode(card).then(() => { if (current) current.free = true; renderFree(); });
+}
+$("#btnFree").addEventListener("click", () => { renderFree(); show("free"); });
+$("#btnFreeClose").addEventListener("click", () => show("home"));
+$("#btnFreeLoad").addEventListener("click", () => {
+  const v = $("#freeInput").value.trim();
+  let m = /deezer\.com\/(?:[a-z]{2}\/)?playlist\/(\d+)/.exec(v) || /^(\d{5,})$/.exec(v);
+  if (m) return startFree(() => loadDeezerPlaylist(m[1]), "la playlist de Deezer");
+  m = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/([A-Za-z0-9]{22})/.exec(v) || /spotify:playlist:([A-Za-z0-9]{22})/.exec(v);
+  if (m) return startFree(() => loadSpotifyPlaylist(m[1]), "la playlist de Spotify");
+  if (!v) { $("#freeStatus").textContent = "Pega el enlace de una playlist o escribe qué buscar (p. ej. «éxitos años 80»)."; return; }
+  searchFreePlaylists(v);
+});
+async function searchFreePlaylists(q) {
+  $("#freeStatus").textContent = "Buscando playlists…";
+  try {
+    const r = await jsonp(`https://api.deezer.com/search/playlist?limit=12&q=${encodeURIComponent(q)}`);
+    const list = (r.data || []).filter((p) => p.nb_tracks >= 15);
+    $("#freeResults").innerHTML = list.map((p) => `<button class="pl-row" data-id="${p.id}">
+        <b>${esc(p.title)}</b><small>${p.nb_tracks} canciones</small></button>`).join("")
+      || '<p class="muted small">No he encontrado playlists. Prueba con otras palabras.</p>';
+    $("#freeStatus").textContent = list.length ? "Elige una playlist:" : "";
+  } catch (e) { $("#freeStatus").textContent = e.message; }
+}
+$("#freeResults").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-id]"); if (!b) return;
+  $("#freeResults").innerHTML = "";
+  startFree(() => loadDeezerPlaylist(b.dataset.id), "la playlist");
+});
+document.querySelectorAll("#freePresets button").forEach((b) => b.addEventListener("click", () => {
+  $("#freeInput").value = b.dataset.q; searchFreePlaylists(b.dataset.q);
+}));
+$("#btnFreeNext").addEventListener("click", freeNext);
+$("#btnFreeShuffle").addEventListener("click", () => {
+  if (!freeActive()) return;
+  freeDeck.cards = shuffle(freeDeck.cards); freeDeck.pos = 0; store.set("freeDeck", freeDeck); renderFree();
+  toast("Mezcladas otra vez.");
+});
+$("#btnFreeStop").addEventListener("click", () => { freeDeck = null; store.set("freeDeck", null); renderFree(); });
+
 // ------------------------------------------------------------------ compartir la app
 // El QR de share-qr.png apunta a esta dirección; si la app se publica en otra, se oculta el QR.
 const QR_URL = "https://impresionesartenea.github.io/tarjetas/";
@@ -569,7 +786,7 @@ $("#btnShareClose").addEventListener("click", () => show("home"));
 $("#btnNativeShare").addEventListener("click", nativeShare);
 $("#btnCopyLink").addEventListener("click", copyLink);
 $("#btnScan").addEventListener("click", startScan);
-$("#btnNext").addEventListener("click", startScan);
+$("#btnNext").addEventListener("click", () => (current?.free && freeActive() ? freeNext() : startScan()));
 $("#btnScanClose").addEventListener("click", () => { stopScan(); show(current ? "playing" : "home"); });
 $("#btnManual").addEventListener("click", () => {
   const t = prompt("Pega el enlace del QR:");
@@ -598,13 +815,15 @@ $("#btnReveal").addEventListener("click", () => {
   $("#btnReveal").textContent = r.hidden ? "Revelar canción" : "Ocultar";
   $("#rArtist").textContent = m.artist;
   $("#rTitle").textContent = m.title;
-  $("#rYear").textContent = (m.year ? `Año según ${m.source}: ${m.year} · ` : "") + "el año bueno es el del reverso de la carta";
+  $("#rYear").textContent = current.card?.free
+    ? (m.year ? `Año: ${m.year}` + (m.source === "MusicBrainz" ? " (primer lanzamiento, según MusicBrainz)" : ` (según ${m.source})`) : "Año desconocido")
+    : (m.year ? `Año según ${m.source}: ${m.year} · ` : "") + "el año bueno es el del reverso de la carta";
 });
 $("#btnPlayPause").addEventListener("click", async () => {
   if (!current?.meta) return;
   try {
     if (current.engine === "spotify") {
-      if (playingState) { await sp.pause(); setPlaying(false); } else { await sp.resume(); setPlaying(true); }
+      if (playingState) { await sp.pause(); setPlaying(false); } else { await sp.resume(); setPlaying(true); $("#errorBox").hidden = true; }
     } else if (audio.paused) {
       await audio.play();
       $("#playTitle").textContent = "Sonando…";

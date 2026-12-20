@@ -34,6 +34,10 @@
   </div>
   <p class="mode-line" id="modeLine"></p>
   <button class="btn ghost game-btn" id="btnGame">🎲 <span id="gameBtnText">Modo partida</span></button>
+  <div class="home-row">
+    <button class="btn ghost game-btn" id="btnFree">🔀 Jugar sin cartas</button>
+    <button class="btn ghost game-btn" id="btnHistory">📜 Historial</button>
+  </div>
   <p class="hint">Escanea el QR de una carta: la canción suena sin que se vea cuál es.</p>
 </section>
 
@@ -66,7 +70,59 @@
         <button class="btn accent" id="btnPlayTurn">Escanear (turno)</button>
         <button class="btn ghost danger-txt" id="btnEndGame">Terminar partida</button>
       </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ghost" id="btnGameHistory">📜 Canciones que han sonado</button>
+      </div>
     </div>
+  </div>
+</section>
+
+<!-- ============ HISTORIAL ============ -->
+<section id="history" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnHistClose" aria-label="Volver">‹</button>
+    <div class="brand small">Han sonado</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="scroll">
+    <div class="row hist-tools">
+      <button class="chip" id="histGame">Solo esta partida</button>
+      <span class="muted small" id="histCount"></span>
+      <button class="btn small ghost danger-txt" id="btnHistClear">Borrar</button>
+    </div>
+    <div id="histList"></div>
+  </div>
+</section>
+
+<!-- ============ JUGAR SIN CARTAS ============ -->
+<section id="free" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnFreeClose" aria-label="Volver">‹</button>
+    <div class="brand small">Jugar sin cartas</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="scroll">
+    <p class="muted small">Elige una playlist: la app pone sus canciones al azar, sin enseñar cuál es. Funciona también con el modo partida.</p>
+    <div id="freeDeckBox" class="card" hidden>
+      <h3 id="freeName"></h3>
+      <p class="muted small" id="freeLeft"></p>
+      <button class="btn accent wide" id="btnFreeNext">▶ Siguiente canción</button>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ghost" id="btnFreeShuffle">🔀 Mezclar de nuevo</button>
+        <button class="btn ghost danger-txt" id="btnFreeStop">Cambiar de playlist</button>
+      </div>
+    </div>
+    <label>Enlace de una playlist (Deezer o tuya de Spotify) o qué buscar</label>
+    <div class="copy-row"><input id="freeInput" placeholder="p. ej. éxitos años 80" autocomplete="off">
+      <button class="btn small accent" id="btnFreeLoad">Buscar</button></div>
+    <div class="chips" id="freePresets">
+      <button class="chip" data-q="éxitos años 70">Años 70</button><button class="chip" data-q="éxitos años 80">Años 80</button>
+      <button class="chip" data-q="éxitos años 90">Años 90</button><button class="chip" data-q="éxitos 2000">2000</button>
+      <button class="chip" data-q="éxitos 2010">2010</button><button class="chip" data-q="éxitos en español">En español</button>
+      <button class="chip" data-q="rock clásico">Rock clásico</button><button class="chip" data-q="canciones del verano">Verano</button>
+    </div>
+    <p class="muted small" id="freeStatus"></p>
+    <div id="freeResults" class="pl-list"></div>
   </div>
 </section>
 

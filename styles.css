@@ -150,6 +150,23 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
 .winner .trophy { font-size: 80px; }
 .danger-txt { color: var(--danger); }
 
+/* ---------- historial y jugar sin cartas ---------- */
+.home-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.hist-tools { align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.hist-row { display: flex; gap: 12px; align-items: center; background: var(--panel2); border-radius: 12px; padding: 10px 12px;
+  margin-bottom: 6px; }
+.hist-row .hy { font-weight: 800; font-size: 20px; min-width: 56px; color: var(--cyan); }
+.hist-row .ht { min-width: 0; overflow: hidden; }
+.chip { background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px;
+  font-size: 13px; }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.pl-list { display: grid; gap: 6px; }
+.pl-row { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: var(--panel2);
+  color: var(--txt); border: 0; border-radius: 12px; padding: 10px 12px; }
+.pl-row small { color: var(--muted); }
+.btn:disabled { opacity: .45; }
+
 /* ---------- compartir ---------- */
 .top-actions { display: flex; gap: 8px; }
 .icon-btn svg { display: block; }
