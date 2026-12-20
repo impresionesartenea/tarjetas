@@ -1,0 +1,465 @@
+/* Tarjetas musicales — app web para el móvil.
+ * Escanea el QR de una carta, reproduce la canción sin mostrarla y deja revelarla al final.
+ * Música: Spotify (canción entera, vía Spotify Connect) o Deezer (fragmento de 30 s).
+ */
+"use strict";
+
+const $ = (s) => document.querySelector(s);
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem("tm." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { localStorage.setItem("tm." + k, JSON.stringify(v)); },
+  del(k) { localStorage.removeItem("tm." + k); },
+};
+
+const SCOPES = "user-read-playback-state user-modify-playback-state";
+const audio = $("#audio");
+let current = null;      // { card, meta, engine: 'spotify'|'preview', uri, preview }
+let playingState = false;
+
+// ------------------------------------------------------------------ utilidades
+function toast(msg, ms = 2800) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+function show(id) {
+  document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
+}
+function b64urlToText(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+function b64url(buf) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function randomString(n) {
+  const a = new Uint8Array(n); crypto.getRandomValues(a);
+  return Array.from(a, (x) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[x % 62]).join("");
+}
+function yearOf(d) { const m = /^(\d{4})/.exec(d || ""); return m && m[1] !== "0000" ? m[1] : ""; }
+function redirectUri() { return location.origin + location.pathname.replace(/index\.html$/, ""); }
+function getMode() { return store.get("mode", "preview"); }
+
+// ------------------------------------------------------------------ leer el QR de una carta
+function parseCode(text) {
+  text = (text || "").trim();
+  if (!text) return null;
+  // Formato propio (modo «App móvil» del generador): ...#c=<base64url(JSON)>
+  let m = /[#&?]c=([A-Za-z0-9_-]+)/.exec(text);
+  if (m) {
+    try {
+      const o = JSON.parse(b64urlToText(m[1]));
+      return { spotify: o.s || "", deezer: o.d ? String(o.d) : "", artist: o.a || "", title: o.t || "" };
+    } catch { /* sigue probando */ }
+  }
+  m = /[#&?]s=([A-Za-z0-9]{22})/.exec(text) || /open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})/.exec(text)
+    || /spotify:track:([A-Za-z0-9]{22})/.exec(text);
+  if (m) return { spotify: m[1] };
+  m = /[#&?]d=(\d+)/.exec(text) || /deezer\.com\/(?:[a-z]{2}\/)?track\/(\d+)/.exec(text);
+  if (m) return { deezer: m[1] };
+  m = /music\.youtube\.com\/search\?q=([^&#]+)/.exec(text) || /open\.spotify\.com\/search\/([^?#]+)/.exec(text)
+    || /deezer\.com\/(?:[a-z]{2}\/)?search\/([^?#]+)/.exec(text);
+  if (m) return { query: decodeURIComponent(m[1].replace(/\+/g, " ")) };
+  if (/link\.deezer\.com|deezer\.page\.link/.test(text))
+    return { error: "Los enlaces cortos de Deezer no se pueden leer aquí. Genera las tarjetas con el modo «App móvil»." };
+  return null;
+}
+
+// ------------------------------------------------------------------ Deezer (JSONP, sin cuenta)
+function jsonp(url) {
+  return new Promise((resolve, reject) => {
+    const cb = "dz" + Date.now() + Math.floor(Math.random() * 1e6);
+    const s = document.createElement("script");
+    const timer = setTimeout(() => { done(); reject(new Error("Deezer no responde. ¿Hay conexión a internet?")); }, 12000);
+    function done() { clearTimeout(timer); delete window[cb]; s.remove(); }
+    window[cb] = (d) => { done(); d && d.error ? reject(new Error(d.error.message || "Error de Deezer")) : resolve(d); };
+    s.onerror = () => { done(); reject(new Error("No se pudo conectar con Deezer.")); };
+    s.src = url + (url.includes("?") ? "&" : "?") + "output=jsonp&callback=" + cb;
+    document.head.appendChild(s);
+  });
+}
+async function deezerTrack(id) {
+  const t = await jsonp(`https://api.deezer.com/track/${encodeURIComponent(id)}`);
+  return { artist: t.artist?.name || "", title: t.title_short || t.title || "", year: yearOf(t.release_date || t.album?.release_date),
+           preview: t.preview || "", source: "Deezer" };
+}
+async function deezerFind(artist, title) {
+  const tries = [`artist:"${artist}" track:"${title}"`, `${artist} ${title}`];
+  for (const q of tries) {
+    const r = await jsonp(`https://api.deezer.com/search?limit=5&q=${encodeURIComponent(q)}`);
+    const t = (r.data || []).find((x) => x.preview);
+    if (t) return { artist: t.artist?.name || artist, title: t.title_short || t.title || title, year: "", preview: t.preview,
+                    source: "Deezer", deezer: String(t.id) };
+  }
+  throw new Error("Deezer no tiene un fragmento de esta canción.");
+}
+
+// ------------------------------------------------------------------ Spotify (PKCE + Web API)
+const sp = {
+  get connected() { return !!store.get("sp_refresh") && !!store.get("client_id"); },
+
+  async connect() {
+    const cid = ($("#clientId").value || "").trim();
+    if (!/^[A-Za-z0-9]{20,40}$/.test(cid)) { toast("Ese Client ID no parece válido."); return; }
+    store.set("client_id", cid);
+    const verifier = randomString(64), state = randomString(16);
+    const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    store.set("pkce", { verifier, state });
+    location.href = "https://accounts.spotify.com/authorize?" + new URLSearchParams({
+      client_id: cid, response_type: "code", redirect_uri: redirectUri(), code_challenge_method: "S256",
+      code_challenge: challenge, scope: SCOPES, state,
+    });
+  },
+
+  async finishLogin(params) {
+    const p = store.get("pkce");
+    store.del("pkce");
+    history.replaceState(null, "", redirectUri());
+    if (params.get("error")) { toast(params.get("error") === "access_denied" ? "Has cancelado el permiso." : "Spotify: " + params.get("error")); return; }
+    if (!p || params.get("state") !== p.state) { toast("La respuesta de Spotify no coincide. Inténtalo otra vez."); return; }
+    const r = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: params.get("code"), redirect_uri: redirectUri(),
+                                  client_id: store.get("client_id"), code_verifier: p.verifier }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = d.error_description || d.error || r.status;
+      toast(/redirect/i.test(msg) ? "Añade la Redirect URI exacta en tu app de Spotify." : "Spotify: " + msg, 5000);
+      return;
+    }
+    this.save(d);
+    store.set("mode", "spotify");
+    toast("¡Spotify conectado!");
+  },
+
+  save(d) {
+    store.set("sp_access", d.access_token);
+    store.set("sp_expires", Date.now() + (d.expires_in || 3600) * 1000 - 60000);
+    if (d.refresh_token) store.set("sp_refresh", d.refresh_token);
+  },
+
+  logout() { ["sp_access", "sp_expires", "sp_refresh", "device"].forEach(store.del); },
+
+  async token(force = false) {
+    if (!force && store.get("sp_access") && Date.now() < store.get("sp_expires", 0)) return store.get("sp_access");
+    const r = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: store.get("sp_refresh"), client_id: store.get("client_id") }),
+    });
+    if (!r.ok) { this.logout(); throw Object.assign(new Error("La sesión de Spotify ha caducado. Vuelve a conectarla en Ajustes."), { code: "AUTH" }); }
+    this.save(await r.json());
+    return store.get("sp_access");
+  },
+
+  async api(path, opts = {}, retry = true) {
+    const r = await fetch("https://api.spotify.com/v1" + path, {
+      ...opts, headers: { Authorization: "Bearer " + (await this.token()), "Content-Type": "application/json", ...(opts.headers || {}) },
+    });
+    if (r.status === 401 && retry) { await this.token(true); return this.api(path, opts, false); }
+    if (r.status === 204 || r.status === 202) return null;
+    const d = await r.json().catch(() => null);
+    if (!r.ok) {
+      const e = d?.error || {};
+      const reason = e.reason || "";
+      let msg = e.message || `Error ${r.status}`;
+      if (reason === "NO_ACTIVE_DEVICE" || r.status === 404 && /device/i.test(msg)) msg = "NO_DEVICE";
+      else if (reason === "PREMIUM_REQUIRED" || /premium/i.test(msg)) msg = "Para reproducir desde otra app, Spotify exige Premium.";
+      else if (r.status === 429) msg = "Spotify pide esperar un momento. Vuelve a probar.";
+      throw Object.assign(new Error(msg), { code: msg === "NO_DEVICE" ? "NO_DEVICE" : reason });
+    }
+    return d;
+  },
+
+  async track(id) {
+    const t = await this.api(`/tracks/${id}`);
+    return { artist: (t.artists || []).map((a) => a.name).slice(0, 3).join(", "), title: t.name, year: yearOf(t.album?.release_date),
+             uri: t.uri, source: "Spotify" };
+  },
+
+  async find(artist, title, query) {
+    const q = query || `track:"${title}" artist:"${artist}"`;
+    let d = await this.api(`/search?type=track&limit=1&q=${encodeURIComponent(q)}`);
+    let t = d?.tracks?.items?.[0];
+    if (!t && !query) { d = await this.api(`/search?type=track&limit=1&q=${encodeURIComponent(artist + " " + title)}`); t = d?.tracks?.items?.[0]; }
+    if (!t) throw new Error("Spotify no encuentra esta canción.");
+    return { artist: t.artists.map((a) => a.name).slice(0, 3).join(", "), title: t.name, year: yearOf(t.album?.release_date),
+             uri: t.uri, source: "Spotify" };
+  },
+
+  async devices() { return (await this.api("/me/player/devices"))?.devices || []; },
+
+  async pickDevice() {
+    const list = await this.devices();
+    const pref = store.get("device");
+    const d = list.find((x) => x.id === pref) || list.find((x) => x.is_active) || list.find((x) => x.type === "Smartphone") || list[0];
+    if (!d) throw Object.assign(new Error("NO_DEVICE"), { code: "NO_DEVICE" });
+    return d.id;
+  },
+
+  async play(uri) {
+    const dev = await this.pickDevice();
+    await this.api(`/me/player/play?device_id=${encodeURIComponent(dev)}`, { method: "PUT", body: JSON.stringify({ uris: [uri], position_ms: 0 }) });
+    this.device = dev;
+  },
+  async pause() { await this.api("/me/player/pause", { method: "PUT" }); },
+  async resume() { await this.api(`/me/player/play${this.device ? "?device_id=" + this.device : ""}`, { method: "PUT" }); },
+};
+
+// ------------------------------------------------------------------ audio (desbloqueo en iPhone)
+function silentWav() {
+  const n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return "data:audio/wav;base64," + btoa(String.fromCharCode(...new Uint8Array(buf)));
+}
+const SILENCE = silentWav();
+function unlockAudio() {
+  if (unlockAudio.done) return;
+  unlockAudio.done = true;
+  audio.src = SILENCE;
+  audio.play().then(() => audio.pause()).catch(() => { unlockAudio.done = false; });
+}
+
+// ------------------------------------------------------------------ reproducir una carta
+function setPlaying(on) {
+  playingState = on;
+  $("#btnPlayPause").textContent = on ? "❚❚" : "▶";
+  $("#btnPlayPause").classList.remove("big-play");
+  $("#playRings").classList.toggle("paused", !on);
+  if (current?.meta && $("#errorBox").hidden) $("#playTitle").textContent = on ? "Sonando…" : "En pausa";
+}
+function showError(msg, { openSpotify = false, offerPreview = false } = {}) {
+  $("#errorText").textContent = msg;
+  $("#btnOpenSpotify").hidden = !openSpotify;
+  $("#btnUsePreview").hidden = !offerPreview;
+  $("#errorBox").hidden = false;
+}
+
+async function handleCode(text, forceEngine) {
+  const card = typeof text === "string" ? parseCode(text) : text;
+  if (!card) { toast("Este QR no es de una carta de canción."); show("home"); return; }
+  if (card.error) { toast(card.error, 5000); show("home"); return; }
+
+  audio.pause();
+  current = { card };
+  show("playing");
+  $("#reveal").hidden = true;
+  $("#errorBox").hidden = true;
+  $("#btnReveal").textContent = "Revelar canción";
+  $("#playTitle").textContent = "Cargando…";
+  $("#playSub").textContent = "";
+  setPlaying(false);
+
+  let engine = forceEngine || getMode();
+  if (engine === "spotify" && !sp.connected) {
+    engine = "preview";
+    toast("Spotify no está conectado: uso fragmentos de 30 s.");
+  }
+  current.engine = engine;
+
+  try {
+    if (engine === "spotify") {
+      let meta;
+      if (card.spotify) meta = await sp.track(card.spotify);
+      else if (card.artist) meta = await sp.find(card.artist, card.title);
+      else if (card.deezer) { const dz = await deezerTrack(card.deezer); meta = await sp.find(dz.artist, dz.title); }
+      else meta = await sp.find("", "", card.query);
+      current.meta = meta;
+      await sp.play(meta.uri);
+      setPlaying(true);
+      $("#playTitle").textContent = "Sonando…";
+      $("#playSub").textContent = "¿De qué año es?";
+    } else {
+      let meta;
+      if (card.deezer) meta = await deezerTrack(card.deezer);
+      if (!meta?.preview) {
+        let artist = card.artist, title = card.title;
+        if (!artist && card.spotify) {
+          if (!sp.connected) throw new Error("Esta carta solo tiene un enlace de Spotify. Conecta Spotify en Ajustes o "
+            + "genera las tarjetas con el modo «App móvil».");
+          const s = await sp.track(card.spotify); artist = s.artist; title = s.title;
+        }
+        meta = artist ? await deezerFind(artist, title) : await deezerFind("", card.query);
+      }
+      current.meta = meta;
+      audio.src = meta.preview;
+      $("#playTitle").textContent = "Sonando…";
+      $("#playSub").textContent = "Fragmento de 30 s · ¿De qué año es?";
+      try {
+        await audio.play();
+      } catch {
+        // iOS: sin un toque del usuario no deja sonar
+        $("#playTitle").textContent = "Lista";
+        $("#playSub").textContent = "Toca para escuchar";
+        $("#btnPlayPause").textContent = "▶  Escuchar";
+        $("#btnPlayPause").classList.add("big-play");
+      }
+    }
+  } catch (e) {
+    $("#playTitle").textContent = "No se pudo reproducir";
+    if (e.code === "NO_DEVICE") {
+      showError("No encuentro ningún Spotify abierto. Abre la app de Spotify en este móvil (o en tu altavoz), vuelve aquí y pulsa Reintentar.",
+                { openSpotify: true, offerPreview: true });
+    } else {
+      showError(e.message || String(e), { offerPreview: engine === "spotify" });
+    }
+  }
+}
+
+// ------------------------------------------------------------------ escáner
+let stream = null, scanTimer = null;
+async function startScan() {
+  unlockAudio();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast("La cámara solo funciona si abres la app desde su dirección https.", 5000); return;
+  }
+  show("scanner");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
+  } catch (e) {
+    show("home");
+    toast(e.name === "NotAllowedError"
+      ? "Sin permiso para la cámara. Actívalo en Ajustes del iPhone → Safari → Cámara."
+      : "No se pudo abrir la cámara.", 5000);
+    return;
+  }
+  const video = $("#video");
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  const canvas = $("#canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const tick = () => {
+    if (!stream) return;
+    if (video.readyState >= 2 && video.videoWidth) {
+      const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
+      if (code && code.data) {
+        stopScan();
+        navigator.vibrate?.(60);
+        handleCode(code.data);
+        return;
+      }
+    }
+    scanTimer = setTimeout(tick, 120);
+  };
+  tick();
+}
+function stopScan() {
+  clearTimeout(scanTimer);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $("#video").srcObject = null;
+}
+
+// ------------------------------------------------------------------ ajustes
+function refreshUI() {
+  const mode = getMode();
+  document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  $("#modeHelp").textContent = mode === "spotify"
+    ? "Suena la canción entera en tu Spotify (este móvil o un altavoz). Necesita Premium."
+    : "Suena un fragmento de 30 s dentro de esta app. No necesita ninguna cuenta.";
+  $("#spotifyBox").style.display = "";
+  const on = sp.connected;
+  $("#spStatus").textContent = on ? "● Conectado" : "No conectado";
+  $("#spStatus").classList.toggle("on", on);
+  $("#spSetup").hidden = on;
+  $("#spConnected").hidden = !on;
+  $("#clientId").value = store.get("client_id", "");
+  $("#redirectUri").value = redirectUri();
+  $("#modeLine").innerHTML = mode === "spotify"
+    ? (on ? "Modo: <b>Spotify · canción entera</b>" : "Modo: <b>Spotify</b> · <span style='color:#ff5a5f'>sin conectar</span>")
+    : "Modo: <b>fragmentos de 30 s</b>";
+}
+async function loadDevices() {
+  const sel = $("#deviceSel");
+  try {
+    const list = await sp.devices();
+    const pref = store.get("device", "");
+    sel.innerHTML = '<option value="">Automático (este móvil o el que esté activo)</option>' +
+      list.map((d) => `<option value="${d.id}">${d.name.replace(/</g, "&lt;")} · ${d.type}${d.is_active ? " (activo)" : ""}</option>`).join("");
+    sel.value = list.some((d) => d.id === pref) ? pref : "";
+    if (!list.length) toast("No hay dispositivos: abre Spotify en el móvil o el altavoz.");
+  } catch (e) { toast(e.message); }
+}
+
+// ------------------------------------------------------------------ eventos
+$("#btnScan").addEventListener("click", startScan);
+$("#btnNext").addEventListener("click", startScan);
+$("#btnScanClose").addEventListener("click", () => { stopScan(); show(current ? "playing" : "home"); });
+$("#btnManual").addEventListener("click", () => {
+  const t = prompt("Pega el enlace del QR:");
+  if (t) { stopScan(); handleCode(t); }
+});
+$("#btnHome").addEventListener("click", () => show("home"));
+$("#btnSettings").addEventListener("click", () => { refreshUI(); show("settings"); if (sp.connected) loadDevices(); });
+$("#btnSettingsClose").addEventListener("click", () => { refreshUI(); show("home"); });
+$("#modeSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  store.set("mode", b.dataset.mode); refreshUI();
+});
+$("#btnConnect").addEventListener("click", () => sp.connect().catch((e) => toast(e.message)));
+$("#btnDisconnect").addEventListener("click", () => { sp.logout(); store.set("mode", "preview"); refreshUI(); toast("Spotify desconectado."); });
+$("#btnDevices").addEventListener("click", loadDevices);
+$("#deviceSel").addEventListener("change", (e) => store.set("device", e.target.value));
+$("#btnCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(redirectUri()); toast("Copiado."); }
+  catch { $("#redirectUri").select(); toast("Selecciónalo y cópialo."); }
+});
+$("#btnReveal").addEventListener("click", () => {
+  const m = current?.meta;
+  if (!m) return;
+  const r = $("#reveal");
+  r.hidden = !r.hidden;
+  $("#btnReveal").textContent = r.hidden ? "Revelar canción" : "Ocultar";
+  $("#rArtist").textContent = m.artist;
+  $("#rTitle").textContent = m.title;
+  $("#rYear").textContent = (m.year ? `Año según ${m.source}: ${m.year} · ` : "") + "el año bueno es el del reverso de la carta";
+});
+$("#btnPlayPause").addEventListener("click", async () => {
+  if (!current?.meta) return;
+  try {
+    if (current.engine === "spotify") {
+      if (playingState) { await sp.pause(); setPlaying(false); } else { await sp.resume(); setPlaying(true); }
+    } else if (audio.paused) {
+      await audio.play();
+      $("#playTitle").textContent = "Sonando…";
+      $("#playSub").textContent = "Fragmento de 30 s · ¿De qué año es?";
+    } else audio.pause();
+  } catch (e) { toast(e.code === "NO_DEVICE" ? "Abre Spotify en el móvil y vuelve a probar." : e.message); }
+});
+$("#btnRetry").addEventListener("click", () => current && handleCode(current.card));
+$("#btnUsePreview").addEventListener("click", () => current && handleCode(current.card, "preview"));
+audio.addEventListener("play", () => current?.engine === "preview" && setPlaying(true));
+audio.addEventListener("pause", () => current?.engine === "preview" && setPlaying(false));
+audio.addEventListener("ended", () => { setPlaying(false); $("#playSub").textContent = "Fin del fragmento"; });
+
+// ------------------------------------------------------------------ arranque
+(async function init() {
+  const params = new URLSearchParams(location.search);
+  if (params.has("code") || params.has("error")) {
+    try { await sp.finishLogin(params); } catch (e) { toast("No se pudo conectar: " + e.message, 5000); }
+  }
+  refreshUI();
+  // Abierta desde la cámara del móvil con el enlace de una carta
+  const fromHash = () => {
+    if (/^#(c|s|d)=/.test(location.hash)) {
+      const link = location.href;
+      history.replaceState(null, "", redirectUri());
+      handleCode(link);
+    }
+  };
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+})();

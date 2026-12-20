@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Tarjetas musicales</title>
+<meta name="theme-color" content="#101015">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tarjetas">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============ INICIO ============ -->
+<section id="home" class="screen active">
+  <header class="top">
+    <div class="brand"><span class="dot"></span>Tarjetas musicales</div>
+    <button class="icon-btn" id="btnSettings" aria-label="Ajustes">⚙︎</button>
+  </header>
+  <div class="hero">
+    <div class="rings big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <button class="scan-btn" id="btnScan">
+      <span class="scan-ico">▣</span>
+      <span>Escanear carta</span>
+    </button>
+  </div>
+  <p class="mode-line" id="modeLine"></p>
+  <p class="hint">Escanea el QR de una carta: la canción suena sin que se vea cuál es.</p>
+</section>
+
+<!-- ============ ESCÁNER ============ -->
+<section id="scanner" class="screen">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="canvas" hidden></canvas>
+  <div class="scan-frame"><span></span></div>
+  <div class="scan-top">
+    <button class="icon-btn light" id="btnScanClose" aria-label="Cerrar">✕</button>
+  </div>
+  <div class="scan-bottom">
+    <p>Apunta al código QR de la carta</p>
+    <button class="link-btn" id="btnManual">Escribir el enlace a mano</button>
+  </div>
+</section>
+
+<!-- ============ SONANDO ============ -->
+<section id="playing" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnHome" aria-label="Inicio">‹</button>
+    <div class="brand small"><span class="dot"></span>Tarjetas musicales</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="play-area">
+    <div class="rings spin" id="playRings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <button class="center-btn" id="btnPlayPause" aria-label="Pausa">❚❚</button>
+  </div>
+  <h2 id="playTitle">Sonando…</h2>
+  <p id="playSub" class="muted">¿De qué año es?</p>
+
+  <div id="reveal" class="reveal" hidden>
+    <div class="r-artist" id="rArtist"></div>
+    <div class="r-title" id="rTitle"></div>
+    <div class="r-year muted" id="rYear"></div>
+  </div>
+
+  <div id="errorBox" class="error" hidden>
+    <p id="errorText"></p>
+    <div class="row">
+      <a class="btn small" id="btnOpenSpotify" href="spotify:" hidden>Abrir Spotify</a>
+      <button class="btn small" id="btnRetry">Reintentar</button>
+      <button class="btn small ghost" id="btnUsePreview" hidden>Usar 30 s</button>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn ghost" id="btnReveal">Revelar canción</button>
+    <button class="btn accent" id="btnNext">Escanear siguiente</button>
+  </div>
+</section>
+
+<!-- ============ AJUSTES ============ -->
+<section id="settings" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnSettingsClose" aria-label="Volver">‹</button>
+    <div class="brand small">Ajustes</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="scroll">
+    <h3>Cómo suena la música</h3>
+    <div class="seg" id="modeSeg">
+      <button data-mode="spotify">Spotify<br><small>canción entera</small></button>
+      <button data-mode="preview">Deezer<br><small>30 segundos</small></button>
+    </div>
+    <p class="muted small" id="modeHelp"></p>
+
+    <div id="spotifyBox" class="card">
+      <h3>Tu cuenta de Spotify</h3>
+      <p class="status" id="spStatus"></p>
+      <div id="spSetup">
+        <label>Client ID de tu app de Spotify</label>
+        <input id="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 letras y números">
+        <label>Añade esta Redirect URI en tu app de developer.spotify.com</label>
+        <div class="copy-row"><input id="redirectUri" readonly><button class="btn small" id="btnCopy">Copiar</button></div>
+        <button class="btn spotify" id="btnConnect">Conectar con Spotify</button>
+      </div>
+      <div id="spConnected" hidden>
+        <label>Dónde suena</label>
+        <div class="copy-row">
+          <select id="deviceSel"><option value="">Automático (este móvil o el que esté activo)</option></select>
+          <button class="btn small" id="btnDevices">↻</button>
+        </div>
+        <p class="muted small">Si no aparece tu dispositivo, abre Spotify en él un momento y pulsa ↻.</p>
+        <button class="btn ghost danger" id="btnDisconnect">Desconectar Spotify</button>
+      </div>
+      <p class="muted small">Requisitos de Spotify: cuenta Premium y que la app de Spotify esté instalada y abierta
+        en el móvil (o en tu altavoz). Tu contraseña nunca pasa por aquí.</p>
+    </div>
+
+    <div class="card">
+      <h3>Instalar en el iPhone</h3>
+      <p class="muted small">En Safari pulsa <b>Compartir</b> → <b>Añadir a pantalla de inicio</b>. Se abrirá a pantalla
+        completa, como una app. Conecta Spotify desde la app instalada (el iPhone guarda sus datos aparte de Safari).</p>
+    </div>
+    <p class="muted tiny">Lector de QR: jsQR (Licencia Apache 2.0). Fragmentos de audio: Deezer. Esta app no está
+      afiliada a Spotify, Deezer ni a ningún juego de mesa.</p>
+  </div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<audio id="audio" preload="none" playsinline></audio>
+
+<script src="jsQR.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
