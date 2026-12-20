@@ -254,6 +254,8 @@ async function handleCode(text, forceEngine) {
   $("#btnReveal").textContent = "Revelar canción";
   $("#playTitle").textContent = "Cargando…";
   $("#playSub").textContent = "";
+  $("#judge").hidden = true;
+  if (typeof stopTimer === "function") stopTimer();
   setPlaying(false);
 
   let engine = forceEngine || getMode();
@@ -301,6 +303,7 @@ async function handleCode(text, forceEngine) {
         $("#btnPlayPause").classList.add("big-play");
       }
     }
+    gameTurnStart();          // modo partida: turno, temporizador y «Acertó / Falló»
   } catch (e) {
     $("#playTitle").textContent = "No se pudo reproducir";
     if (e.code === "NO_DEVICE") {
@@ -390,6 +393,145 @@ async function loadDevices() {
     if (!list.length) toast("No hay dispositivos: abre Spotify en el móvil o el altavoz.");
   } catch (e) { toast(e.message); }
 }
+
+// ------------------------------------------------------------------ modo partida
+// Cada jugador empieza con 1 tarjeta en su línea del tiempo y 2 fichas. Gana quien llega antes a la meta.
+let game = store.get("game", null);
+let timerInt = null, judged = false;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function saveGame() { store.set("game", game); }
+function gameActive() { return !!(game && game.active && game.players.length); }
+function ensureGame() { if (!game) game = { players: [], turn: 0, goal: 10, timer: 0, active: false }; }
+
+function renderGame() {
+  ensureGame();
+  const setup = !gameActive();
+  $("#gameSetup").hidden = !setup;
+  $("#gameBoard").hidden = setup;
+  document.querySelectorAll("#goalSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.v === game.goal));
+  document.querySelectorAll("#timerSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.v === game.timer));
+  $("#setupList").innerHTML = game.players.map((p, i) =>
+    `<div class="player"><span class="pname">${esc(p.name)}</span>
+       ${p.cards ? `<span class="muted small">${p.cards} tarj.</span>` : ""}
+       <button class="x-btn" data-del="${i}" aria-label="Quitar">✕</button></div>`).join("")
+    || '<p class="muted small">Añade a los jugadores (se juega desde 2).</p>';
+  $("#goalTxt").textContent = game.goal;
+  $("#board").innerHTML = game.players.map((p, i) =>
+    `<div class="player ${i === game.turn ? "turn" : ""}">
+       <span class="cards">${p.cards}<small>tarjetas</small></span>
+       <span class="pname">${i === game.turn ? "▶ " : ""}${esc(p.name)}</span>
+       <div class="tokens"><button data-tok="${i}" data-d="-1">−</button><span>🪙 ${p.tokens}</span>
+         <button data-tok="${i}" data-d="1">+</button></div></div>`).join("");
+  $("#gameBtnText").textContent = gameActive() ? `Partida · turno de ${game.players[game.turn].name}` : "Modo partida";
+}
+
+function addPlayer() {
+  ensureGame();
+  const name = ($("#playerName").value || "").trim();
+  if (!name) return;
+  if (game.players.length >= 10) { toast("Máximo 10 jugadores."); return; }
+  game.players.push({ name, cards: 0, tokens: 2 });
+  $("#playerName").value = "";
+  saveGame(); renderGame();
+}
+
+function startGame() {
+  ensureGame();
+  if (game.players.length < 1) { toast("Añade al menos un jugador."); return; }
+  game.players.forEach((p) => { p.cards = 1; p.tokens = 2; });
+  game.turn = 0;
+  game.active = true;
+  saveGame(); renderGame();
+  toast(`¡Empieza ${game.players[0].name}! Cada uno pone su primera tarjeta con el año a la vista.`, 4000);
+}
+
+function stopTimer() {
+  clearInterval(timerInt);
+  timerInt = null;
+  $("#timer").hidden = true;
+  $("#timer").classList.remove("done");
+}
+
+function gameTurnStart() {
+  if (!gameActive()) { $("#turnChip").hidden = true; $("#judge").hidden = true; return; }
+  judged = false;
+  const p = game.players[game.turn];
+  $("#turnChip").textContent = `Turno de ${p.name} · ${p.cards}/${game.goal} tarjetas`;
+  $("#turnChip").hidden = false;
+  $("#judgeQ").textContent = `¿${p.name} la ha colocado bien en su línea del tiempo?`;
+  $("#judge").hidden = false;
+  stopTimer();
+  if (game.timer > 0) {
+    let left = game.timer;
+    const t = $("#timer"), bar = $("#timerBar"), txt = $("#timerTxt");
+    t.hidden = false;
+    bar.style.transition = "none"; bar.style.width = "100%";
+    txt.textContent = `${left} s`;
+    requestAnimationFrame(() => { bar.style.transition = ""; });
+    timerInt = setInterval(() => {
+      left -= 1;
+      bar.style.width = `${Math.max(0, left) / game.timer * 100}%`;
+      txt.textContent = left > 0 ? `${left} s` : "¡Tiempo!";
+      if (left <= 0) {
+        clearInterval(timerInt); timerInt = null;
+        t.classList.add("done");
+        navigator.vibrate?.([200, 100, 200]);
+      }
+    }, 1000);
+  }
+}
+
+function judgeTurn(hit) {
+  if (!gameActive() || judged) return;
+  judged = true;
+  stopTimer();
+  const p = game.players[game.turn];
+  if (hit) p.cards += 1;
+  $("#judge").hidden = true;
+  if (p.cards >= game.goal) {
+    game.active = false;
+    saveGame(); renderGame();
+    $("#winnerTxt").textContent = `¡${p.name} gana con ${p.cards} tarjetas!`;
+    $("#winner").hidden = false;
+    navigator.vibrate?.([100, 60, 100, 60, 300]);
+    return;
+  }
+  game.turn = (game.turn + 1) % game.players.length;
+  saveGame(); renderGame();
+  const next = game.players[game.turn].name;
+  $("#turnChip").textContent = `Ahora le toca a ${next}`;
+  toast(hit ? `¡Bien! ${p.name} tiene ${p.cards}. Le toca a ${next}.` : `Fallo. Le toca a ${next}.`);
+}
+
+$("#btnGame").addEventListener("click", () => { renderGame(); show("game"); });
+$("#btnGameClose").addEventListener("click", () => { renderGame(); show("home"); });
+$("#btnAddPlayer").addEventListener("click", addPlayer);
+$("#playerName").addEventListener("keydown", (e) => { if (e.key === "Enter") addPlayer(); });
+$("#setupList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  game.players.splice(+b.dataset.del, 1); saveGame(); renderGame();
+});
+$("#goalSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return; ensureGame(); game.goal = +b.dataset.v; saveGame(); renderGame();
+});
+$("#timerSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return; ensureGame(); game.timer = +b.dataset.v; saveGame(); renderGame();
+});
+$("#btnStartGame").addEventListener("click", startGame);
+$("#board").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tok]"); if (!b) return;
+  const p = game.players[+b.dataset.tok];
+  p.tokens = Math.max(0, Math.min(5, p.tokens + +b.dataset.d));
+  saveGame(); renderGame();
+});
+$("#btnPlayTurn").addEventListener("click", startScan);
+$("#btnEndGame").addEventListener("click", () => {
+  if (!confirm("¿Terminar la partida? Se borra el marcador.")) return;
+  game.active = false; saveGame(); stopTimer(); renderGame();
+});
+$("#btnHit").addEventListener("click", () => judgeTurn(true));
+$("#btnMiss").addEventListener("click", () => judgeTurn(false));
+$("#btnWinnerOk").addEventListener("click", () => { $("#winner").hidden = true; renderGame(); show("game"); });
 
 // ------------------------------------------------------------------ compartir la app
 // El QR de share-qr.png apunta a esta dirección; si la app se publica en otra, se oculta el QR.
@@ -483,6 +625,7 @@ audio.addEventListener("ended", () => { setPlaying(false); $("#playSub").textCon
     try { await sp.finishLogin(params); } catch (e) { toast("No se pudo conectar: " + e.message, 5000); }
   }
   refreshUI();
+  renderGame();
   // Abierta desde la cámara del móvil con el enlace de una carta
   const fromHash = () => {
     if (/^#(c|s|d)=/.test(location.hash)) {

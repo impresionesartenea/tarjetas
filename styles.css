@@ -116,6 +116,40 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
 .status { margin: 0; font-weight: 600; }
 .status.on { color: var(--green); }
 
+/* ---------- partida ---------- */
+.game-btn { margin: 6px 0 2px; padding: 10px 18px; border-radius: 999px; font-size: 14px; }
+.seg.four { grid-template-columns: repeat(4, 1fr); }
+.seg.three { grid-template-columns: repeat(3, 1fr); }
+.seg button[data-v] { padding: 10px 4px; }
+.btn.wide { width: 100%; margin-top: 18px; }
+.players { display: grid; gap: 8px; margin-top: 10px; }
+.player { display: flex; align-items: center; gap: 10px; background: var(--panel2); border-radius: 14px; padding: 10px 12px;
+  border: 2px solid transparent; }
+.player.turn { border-color: var(--accent); box-shadow: 0 0 18px rgba(255,46,147,.25); }
+.player .pname { flex: 1; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player .cards { font-size: 26px; font-weight: 800; min-width: 44px; text-align: center; }
+.player .cards small { display: block; font-size: 10px; font-weight: 500; color: var(--muted); }
+.tokens { display: flex; align-items: center; gap: 4px; }
+.tokens button { width: 30px; height: 30px; border-radius: 15px; border: 0; background: var(--line); font-weight: 700; }
+.tokens span { min-width: 34px; text-align: center; font-size: 14px; }
+.x-btn { background: none; border: 0; color: var(--muted); font-size: 18px; }
+.turn-chip { background: var(--accent); color: #fff; font-weight: 700; border-radius: 999px; padding: 6px 16px; margin-top: 4px;
+  font-size: 14px; }
+.timer { position: relative; width: 100%; max-width: 420px; height: 26px; border-radius: 13px; background: var(--panel2);
+  overflow: hidden; margin-bottom: 10px; }
+.timer-bar { position: absolute; inset: 0 auto 0 0; width: 100%; background: linear-gradient(90deg, #22e3e8, #ff2e93);
+  transition: width 1s linear; }
+.timer span { position: relative; display: block; text-align: center; line-height: 26px; font-weight: 800; font-size: 14px; }
+.timer.done .timer-bar { background: var(--danger); width: 100% !important; }
+.judge { width: 100%; max-width: 420px; text-align: center; margin-bottom: 10px; }
+.judge .row { justify-content: center; }
+.judge .btn { flex: 1; }
+.btn.ok-btn { background: var(--green); color: #000; }
+.winner { position: fixed; inset: 0; z-index: 20; background: rgba(16,16,21,.94); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 30px; }
+.winner .trophy { font-size: 80px; }
+.danger-txt { color: var(--danger); }
+
 /* ---------- compartir ---------- */
 .top-actions { display: flex; gap: 8px; }
 .icon-btn svg { display: block; }

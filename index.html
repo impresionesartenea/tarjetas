@@ -33,7 +33,41 @@
     </button>
   </div>
   <p class="mode-line" id="modeLine"></p>
+  <button class="btn ghost game-btn" id="btnGame">🎲 <span id="gameBtnText">Modo partida</span></button>
   <p class="hint">Escanea el QR de una carta: la canción suena sin que se vea cuál es.</p>
+</section>
+
+<!-- ============ PARTIDA ============ -->
+<section id="game" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnGameClose" aria-label="Volver">‹</button>
+    <div class="brand small">Partida</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="scroll">
+    <div id="gameSetup">
+      <h3>Jugadores</h3>
+      <div class="copy-row"><input id="playerName" placeholder="Nombre del jugador" maxlength="18" autocomplete="off">
+        <button class="btn small accent" id="btnAddPlayer">Añadir</button></div>
+      <div id="setupList" class="players"></div>
+      <h3>Opciones</h3>
+      <label>Tarjetas para ganar</label>
+      <div class="seg three" id="goalSeg"><button data-v="5">5</button><button data-v="10">10</button><button data-v="15">15</button></div>
+      <label>Tiempo para colocar la carta</label>
+      <div class="seg four" id="timerSeg"><button data-v="0">Sin tiempo</button><button data-v="30">30 s</button>
+        <button data-v="45">45 s</button><button data-v="60">60 s</button></div>
+      <button class="btn accent wide" id="btnStartGame">Empezar partida</button>
+    </div>
+    <div id="gameBoard" hidden>
+      <p class="muted small">Meta: <b id="goalTxt"></b> tarjetas en la línea del tiempo. El turno avanza solo al
+        marcar «Acertó» o «Falló».</p>
+      <div id="board" class="players"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn accent" id="btnPlayTurn">Escanear (turno)</button>
+        <button class="btn ghost danger-txt" id="btnEndGame">Terminar partida</button>
+      </div>
+    </div>
+  </div>
 </section>
 
 <!-- ============ ESCÁNER ============ -->
@@ -61,8 +95,10 @@
     <div class="rings spin" id="playRings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <button class="center-btn" id="btnPlayPause" aria-label="Pausa">❚❚</button>
   </div>
+  <div id="turnChip" class="turn-chip" hidden></div>
   <h2 id="playTitle">Sonando…</h2>
   <p id="playSub" class="muted">¿De qué año es?</p>
+  <div id="timer" class="timer" hidden><div class="timer-bar" id="timerBar"></div><span id="timerTxt"></span></div>
 
   <div id="reveal" class="reveal" hidden>
     <div class="r-artist" id="rArtist"></div>
@@ -77,6 +113,17 @@
       <button class="btn small" id="btnRetry">Reintentar</button>
       <button class="btn small ghost" id="btnUsePreview" hidden>Usar 30 s</button>
     </div>
+  </div>
+
+  <div id="judge" class="judge" hidden>
+    <p class="muted small" id="judgeQ">¿La ha colocado bien en su línea del tiempo?</p>
+    <div class="row"><button class="btn ok-btn" id="btnHit">✓ Acertó</button>
+      <button class="btn ghost" id="btnMiss">✗ Falló</button></div>
+  </div>
+
+  <div id="winner" class="winner" hidden>
+    <div class="trophy">🏆</div><h2 id="winnerTxt"></h2>
+    <button class="btn accent" id="btnWinnerOk">Ver marcador</button>
   </div>
 
   <div class="actions">
