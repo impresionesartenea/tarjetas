@@ -199,8 +199,8 @@ const sp = {
     return d.id;
   },
 
-  async play(uri) {
-    const dev = await this.pickDevice();
+  async play(uri, picked) {
+    const dev = picked || await this.pickDevice();
     await this.api(`/me/player/play?device_id=${encodeURIComponent(dev)}`, { method: "PUT", body: JSON.stringify({ uris: [uri], position_ms: 0 }) });
     this.device = dev;
   },
@@ -288,6 +288,11 @@ async function handleCode(text, forceEngine) {
 
   try {
     if (engine === "spotify") {
+      releasePageAudio();
+      setAudioSession("ambient");
+      const settled = sleep(Date.now() - (stopScan.at || 0) < 1500 ? 900 : 150);
+      await sp.token();                         // antes de pedir en paralelo, para no renovar la sesión dos veces
+      const picked = sp.pickDevice(); picked.catch(() => {});
       let meta;
       if (card.spotify) meta = await sp.track(card.spotify);
       else if (card.artist) meta = await sp.find(card.artist, card.title);
@@ -296,11 +301,9 @@ async function handleCode(text, forceEngine) {
       current.meta = meta;
       // La cámara acaba de apagarse: iOS tarda un momento en soltar el modo «grabar». Esperamos, mandamos la
       // canción a Spotify y comprobamos que de verdad suena; si iOS la ha pausado, se vuelve a pedir.
-      releasePageAudio();
-      setAudioSession("ambient");
       $("#playSub").textContent = "Mandando la canción a Spotify…";
-      await sleep(Date.now() - (stopScan.at || 0) < 1500 ? 900 : 150);
-      await sp.play(meta.uri);
+      await settled;
+      await sp.play(meta.uri, await picked);
       let playing = false;
       for (let i = 0; i < 3 && !playing; i++) {
         await sleep(1200);
@@ -358,6 +361,34 @@ async function handleCode(text, forceEngine) {
 
 // ------------------------------------------------------------------ escáner
 let stream = null, scanTimer = null;
+
+// Lector rápido (zxing en un hilo aparte). Se prepara al abrir la app; si el móvil no puede usarlo, queda jsQR.
+const reader = { worker: null, ready: false, id: 0, wait: null };
+try {
+  const w = new Worker("qr-worker.js");
+  w.onmessage = ({ data }) => {
+    if (data.ready) reader.ready = true;
+    else if (data.fail) { reader.ready = false; w.terminate(); }
+    else if (reader.wait?.id === data.id) { const r = reader.wait; reader.wait = null; r.done(data.text); }
+  };
+  w.onerror = () => { reader.ready = false; reader.wait?.done(""); reader.wait = null; };
+  reader.worker = w;
+} catch { /* sin Worker: jsQR */ }
+function decodeQR(img) {
+  if (!reader.ready) return Promise.resolve(jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" })?.data || "");
+  return new Promise((done) => {
+    reader.wait = { id: ++reader.id, done };
+    reader.worker.postMessage({ id: reader.id, buf: img.data.buffer, w: img.width, h: img.height }, [img.data.buffer]);
+  });
+}
+// Enfoque continuo y zoom 2×: el QR se lee sin acercar tanto el móvil (de muy cerca, la cámara no enfoca)
+async function tuneCamera(track) {
+  try {
+    const c = track.getCapabilities?.() || {};
+    if (c.focusMode?.includes?.("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+    if (c.zoom?.max >= 2) await track.applyConstraints({ advanced: [{ zoom: 2 }] });
+  } catch { /* esta cámara no deja */ }
+}
 async function startScan() {
   unlockAudio();
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -365,7 +396,7 @@ async function startScan() {
   }
   show("scanner");
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch (e) {
     show("home");
     toast(e.name === "NotAllowedError"
@@ -376,24 +407,31 @@ async function startScan() {
   const video = $("#video");
   video.srcObject = stream;
   await video.play().catch(() => {});
+  const mine = stream;                          // si se cierra o se vuelve a abrir, este bucle termina
+  tuneCamera(mine.getVideoTracks()[0]);
   const canvas = $("#canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
-  const tick = () => {
-    if (!stream) return;
-    if (video.readyState >= 2 && video.videoWidth) {
-      const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
-      if (code && code.data) {
-        stopScan();
-        navigator.vibrate?.(60);
-        handleCode(code.data);
-        return;
-      }
+  const next = () => {                          // en cuanto hay otra imagen de la cámara, sin esperas
+    if (stream !== mine) return;
+    if (reader.ready) requestAnimationFrame(tick); else scanTimer = setTimeout(tick, 60);
+  };
+  const tick = async () => {
+    if (stream !== mine) return;
+    const W = video.videoWidth, H = video.videoHeight;
+    if (video.readyState < 2 || !W || video.currentTime === tick.last) { next(); return; }
+    tick.last = video.currentTime;
+    // solo el cuadrado central (donde está el marco) y sin reducirlo: el QR conserva todo su detalle
+    const side = Math.min(W, H), out = Math.min(side, reader.ready ? 1080 : 600);
+    if (canvas.width !== out || canvas.height !== out) { canvas.width = out; canvas.height = out; }
+    ctx.drawImage(video, (W - side) / 2, (H - side) / 2, side, side, 0, 0, out, out);
+    const text = await decodeQR(ctx.getImageData(0, 0, out, out));
+    if (stream !== mine) return;
+    if (text) {
+      stopScan();
+      navigator.vibrate?.(60);
+      handleCode(text);
+      return;
     }
-    scanTimer = setTimeout(tick, 120);
+    next();
   };
   tick();
 }
