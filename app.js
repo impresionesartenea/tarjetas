@@ -1,4 +1,4 @@
-/* Tarjetas musicales — app web para el móvil.
+/* Eso Es de Mi Época — app web para el móvil.
  * Escanea el QR de una carta, reproduce la canción sin mostrarla y deja revelarla al final.
  * Música: Spotify (canción entera, vía Spotify Connect) o Deezer (fragmento de 30 s).
  */
@@ -812,7 +812,7 @@ async function copyLink() {
 async function nativeShare() {
   const url = redirectUri();
   try {
-    await navigator.share({ title: "Tarjetas musicales", text: "Escanea las cartas y adivina el año de cada canción:", url });
+    await navigator.share({ title: "Eso Es de Mi Época", text: "Escanea las cartas y adivina el año de cada canción:", url });
   } catch (e) {
     if (e.name !== "AbortError") copyLink();   // si el usuario cierra el menú no hacemos nada
   }

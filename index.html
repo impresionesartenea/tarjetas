@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Tarjetas musicales</title>
-<meta name="theme-color" content="#101015">
+<title>Eso Es de Mi Época</title>
+<meta name="theme-color" content="#0a0a0c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Tarjetas">
+<meta name="apple-mobile-web-app-title" content="Mi Época">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -19,17 +19,19 @@
 <!-- ============ INICIO ============ -->
 <section id="home" class="screen active">
   <header class="top">
-    <div class="brand"><span class="dot"></span>Tarjetas musicales</div>
+    <span class="decades" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
     <div class="top-actions">
       <button class="icon-btn" id="btnShare" aria-label="Compartir la app"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
       <button class="icon-btn" id="btnSettings" aria-label="Ajustes">⚙︎</button>
     </div>
   </header>
+  <h1 class="logo"><img src="rotulo.svg" alt="Eso Es de Mi Época"></h1>
   <div class="hero">
+    <img class="grooves" src="surcos.svg" alt="" aria-hidden="true">
     <div class="rings big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <button class="scan-btn" id="btnScan">
-      <span class="scan-ico">▣</span>
-      <span>Escanear carta</span>
+      <svg class="star" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0-10Q.6-2.2 1.6-1.6 2.2-.6 10 0 2.2.6 1.6 1.6.6 2.2 0 10-.6 2.2-1.6 1.6-2.2.6-10 0-2.2-.6-1.6-1.6-.6-2.2 0-10Z"/></svg>
+      <span>Escanear<br>carta</span>
     </button>
   </div>
   <p class="mode-line" id="modeLine"></p>
@@ -144,7 +146,7 @@
 <section id="playing" class="screen">
   <header class="top">
     <button class="icon-btn" id="btnHome" aria-label="Inicio">‹</button>
-    <div class="brand small"><span class="dot"></span>Tarjetas musicales</div>
+    <div class="brand small">Eso Es de Mi Época</div>
     <span class="icon-btn ghost"></span>
   </header>
   <div class="play-area">
