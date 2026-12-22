@@ -360,7 +360,7 @@ async function handleCode(text, forceEngine) {
 }
 
 // ------------------------------------------------------------------ escáner
-let stream = null, scanTimer = null;
+let stream = null, scanTimer = null, scanWatch = null;
 
 // Lector rápido (zxing en un hilo aparte). Se prepara al abrir la app; si el móvil no puede usarlo, queda jsQR.
 const reader = { worker: null, ready: false, id: 0, wait: null };
@@ -389,6 +389,27 @@ async function tuneCamera(track) {
     if (c.zoom?.max >= 2) await track.applyConstraints({ advanced: [{ zoom: 2 }] });
   } catch { /* esta cámara no deja */ }
 }
+// Al plegar o abrir el iPhone Duo (o al volver de otra app) iOS puede cortar la cámara: si la imagen se queda quieta, se
+// vuelve a abrir sola. Como mucho dos veces seguidas, para no insistir si de verdad no hay cámara.
+function watchCamera(video, mine) {
+  clearInterval(scanWatch);
+  let last = -1, since = Date.now(), good = false;
+  scanWatch = setInterval(() => {
+    if (stream !== mine) { clearInterval(scanWatch); return; }
+    if (document.hidden) { since = Date.now(); return; }
+    const tr = mine.getVideoTracks()[0], alive = tr && tr.readyState === "live" && !tr.muted;
+    if (alive && video.currentTime !== last) {
+      if (last > 0 && !good) { good = true; watchCamera.tries = 0; }
+      last = video.currentTime; since = Date.now(); return;
+    }
+    if (video.paused) video.play().catch(() => {});
+    if (Date.now() - since < 2500) return;
+    clearInterval(scanWatch);
+    stopScan();
+    if ((watchCamera.tries = (watchCamera.tries || 0) + 1) <= 2) startScan();
+    else { watchCamera.tries = 0; show("home"); toast("La cámara se ha parado. Pulsa «Escanear carta» otra vez.", 5000); }
+  }, 500);
+}
 async function startScan() {
   unlockAudio();
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -409,6 +430,7 @@ async function startScan() {
   await video.play().catch(() => {});
   const mine = stream;                          // si se cierra o se vuelve a abrir, este bucle termina
   tuneCamera(mine.getVideoTracks()[0]);
+  watchCamera(video, mine);
   const canvas = $("#canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   const next = () => {                          // en cuanto hay otra imagen de la cámara, sin esperas
     if (stream !== mine) return;
@@ -437,6 +459,7 @@ async function startScan() {
 }
 function stopScan() {
   clearTimeout(scanTimer);
+  clearInterval(scanWatch);
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stopScan.at = Date.now(); }
   stream = null;
   const v = $("#video");

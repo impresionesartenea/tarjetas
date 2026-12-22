@@ -5,17 +5,20 @@
   --surco: "Surco", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --accent: #ff2e93; --cyan: #22e3e8;
   --green: #1db954; --danger: #ff5a5f;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+  overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-user-select: none; user-select: none; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 
 .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center;
-  padding: calc(var(--safe-t) + 10px) 20px calc(var(--safe-b) + 20px); }
+  overflow: hidden auto;
+  padding: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 20px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 20px); }
+.screen > * { flex-shrink: 0; }
 .screen.active { display: flex; }
 
 .top { width: 100%; max-width: 560px; display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
@@ -52,13 +55,13 @@ button { cursor: pointer; }
 @keyframes spin { to { transform: rotate(calc(var(--k) * 47deg + 360deg)); } }
 
 /* los ocho surcos de la tapa: rodean el disco y se van por la derecha */
-.hero { flex: 1; display: grid; place-items: center; width: 100%; min-height: 0; --d: min(80vw, 340px, 42vh); }
+.hero { flex: 1; display: grid; place-items: center; width: 100%; min-height: 190px; --d: min(80vw, 340px, 42vh); }
 .hero > * { grid-area: 1 / 1; }
 .hero { position: relative; }
 .hero .grooves { position: absolute; top: 50%; left: calc(50% - var(--d) / 2); height: var(--d); width: auto; max-width: none;
   transform: translateY(-50%); pointer-events: none; }
 .hero .rings { width: calc(var(--d) * .66); }
-#home { overflow: hidden; }
+#home { overflow-x: clip; }
 .rings.big i:nth-child(n+4) { display: none; }
 .scan-btn { position: relative; z-index: 1; width: calc(var(--d) * .43); aspect-ratio: 1; border-radius: 50%; border: 0; background: var(--accent);
   color: #fff; font: 400 clamp(12px, calc(var(--d) * .049), 17px)/1.15 var(--surco); display: flex; flex-direction: column; align-items: center;
@@ -73,20 +76,20 @@ button { cursor: pointer; }
 #scanner { padding: 0; background: #000; }
 #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scan-frame { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-.scan-frame span { width: min(70vw, 300px); aspect-ratio: 1; border-radius: 24px;
+.scan-frame span { width: min(70vw, 52vh, 380px, 100vw - 2 * var(--safe-r) - 20px, 100vw - 2 * var(--safe-l) - 20px); aspect-ratio: 1; border-radius: 24px;
   box-shadow: 0 0 0 100vmax rgba(0,0,0,.5); border: 3px solid var(--accent); }
-.scan-top { position: absolute; top: calc(var(--safe-t) + 12px); right: 16px; }
-.scan-bottom { position: absolute; bottom: calc(var(--safe-b) + 28px); left: 0; right: 0; text-align: center; color: #fff; }
+.scan-top { position: absolute; top: calc(var(--safe-t) + 12px); right: calc(var(--safe-r) + 16px); }
+.scan-bottom { position: absolute; bottom: calc(var(--safe-b) + 28px); left: var(--safe-l); right: var(--safe-r); text-align: center; color: #fff; }
 .scan-bottom p { font-weight: 600; margin: 0 0 8px; text-shadow: 0 1px 4px #000; }
-.link-btn { background: none; border: 0; color: #fff; opacity: .75; text-decoration: underline; font-size: 14px; }
+.link-btn { background: none; border: 0; color: #fff; opacity: .75; text-decoration: underline; font-size: 14px; padding: 10px 16px; }
 
 /* ---------- sonando ---------- */
-.play-area { flex: 1; display: grid; place-items: center; width: 100%; min-height: 0; }
+.play-area { flex: 1; display: grid; place-items: center; width: 100%; min-height: 170px; }
 .play-area > * { grid-area: 1 / 1; }
 .rings.spin i:nth-child(7) { display: none; }
-.center-btn { position: relative; z-index: 1; width: 92px; height: 92px; border-radius: 50%; border: 0; background: var(--accent); color: #fff;
+.center-btn { position: relative; z-index: 1; width: 88px; height: 88px; border-radius: 50%; border: 0; background: var(--accent); color: #fff;
   font-size: 30px; }
-.center-btn.big-play { width: 150px; height: 150px; font-size: 20px; font-weight: 700; }
+.center-btn.big-play { width: 140px; height: 140px; font-size: 20px; font-weight: 700; }
 #playing h2 { margin: 8px 0 4px; font: 400 27px/1.15 var(--surco); text-align: center; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -114,7 +117,7 @@ button { cursor: pointer; }
 .btn:active { opacity: .8; }
 
 /* ---------- ajustes ---------- */
-.scroll { width: 100%; max-width: 560px; overflow-y: auto; -webkit-overflow-scrolling: touch; flex: 1; padding-bottom: 20px;
+.scroll { width: 100%; max-width: 560px; overflow-y: auto; -webkit-overflow-scrolling: touch; flex: 1 1 0; min-height: 0; padding-bottom: 20px;
   -webkit-user-select: text; user-select: text; }
 .scroll h3 { font: 400 18px/1.25 var(--surco); color: var(--yellow); margin: 20px 0 8px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--panel2); padding: 5px; border-radius: 14px; }
@@ -138,7 +141,7 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
 .seg.three { grid-template-columns: repeat(3, 1fr); }
 .seg button[data-v] { padding: 10px 4px; }
 .btn.wide { width: 100%; margin-top: 18px; }
-.players { display: grid; gap: 8px; margin-top: 10px; }
+.players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
 .player { display: flex; align-items: center; gap: 10px; background: var(--panel2); border-radius: 14px; padding: 10px 12px;
   border: 2px solid transparent; }
 .player.turn { border-color: var(--accent); box-shadow: 0 0 18px rgba(255,46,147,.25); }
@@ -146,10 +149,10 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
 .player .cards { font: 400 27px/1.1 var(--surco); min-width: 44px; text-align: center; }
 .player .cards small { display: block; font: 500 10px/1.3 -apple-system, "Segoe UI", sans-serif; color: var(--muted); }
 .tokens { display: flex; align-items: center; gap: 4px; }
-.tokens button { width: 30px; height: 30px; border-radius: 15px; border: 0; background: var(--line); font-weight: 700; }
+.tokens button { width: 38px; height: 38px; border-radius: 19px; border: 0; background: var(--line); font-weight: 700; }
 .tokens span { min-width: 34px; text-align: center; font-size: 14px; }
 .x-btn { background: none; border: 0; color: var(--muted); font-size: 18px; }
-.turn-chip { background: var(--accent); color: #fff; font-weight: 700; border-radius: 999px; padding: 6px 16px; margin-top: 4px;
+.turn-chip { background: var(--accent); color: #fff; font-weight: 700; border-radius: 999px; padding: 6px 16px; margin: 2px 0 4px;
   font-size: 14px; }
 .timer { position: relative; width: 100%; max-width: 420px; height: 26px; border-radius: 13px; background: var(--panel2);
   overflow: hidden; margin-bottom: 10px; }
@@ -177,7 +180,7 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
   font-size: 13px; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-.pl-list { display: grid; gap: 6px; }
+.pl-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .pl-row { display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: var(--panel2);
   color: var(--txt); border: 0; border-radius: 12px; padding: 10px 12px; }
 .pl-row small { color: var(--muted); }
@@ -189,7 +192,7 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
 .share-body { display: flex; flex-direction: column; align-items: stretch; }
 .center { text-align: center; }
 .qr-box { align-self: center; background: #fff; border-radius: 22px; padding: 14px; margin: 8px 0 6px;
-  width: min(68vw, 280px); box-shadow: 0 0 0 4px var(--accent), 0 0 40px rgba(255,46,147,.35); }
+  width: min(68vw, 280px, 60vh); box-shadow: 0 0 0 4px var(--accent), 0 0 40px rgba(255,46,147,.35); }
 .qr-box img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .url-pill { align-self: center; background: var(--panel2); border-radius: 999px; padding: 9px 16px; font-size: 13px;
   color: var(--txt); margin: 10px 0 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -201,4 +204,117 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--line
   box-shadow: 0 8px 30px rgba(0,0,0,.5); text-align: center; }
 
 .winner h2 { font: 400 30px/1.2 var(--surco); color: var(--yellow); margin: 0; }
-@media (max-height: 640px) { .rings { width: min(60vw, 260px); } .logo { width: min(62vw, 240px); margin-top: 4px; } }
+
+/* ================= todas las pantallas de iPhone =================
+ * Nada depende del modelo: solo del hueco que queda. Va desde el SE (320 px) hasta el Duo abierto (951 px),
+ * también apaisado, en pantalla dividida y mientras se pliega. */
+
+/* el disco ocupa el hueco real que le dejan los demás elementos (iOS 16 o posterior; antes, medidas por pantalla) */
+@supports (container-type: size) {
+  .hero, .play-area { container-type: size; }
+  .hero { --d: min(88cqw, 98cqh, 460px); }
+  .play-area .rings { width: min(92cqw, 98cqh, 460px); }
+}
+
+.rings { overflow: hidden; overflow: clip; }          /* al girar, las esquinas no cuentan como contenido */
+
+/* bajitos en vertical: SE, Duo cerrado y pantalla dividida */
+@media (max-height: 700px) and (orientation: portrait), (max-height: 700px) and (max-width: 559px) {
+  .logo { width: min(66vw, 270px); margin-top: 2px; }
+  .hint { display: none; }
+  .btn { padding-top: 12px; padding-bottom: 12px; }
+  .game-btn { padding: 10px 16px; }
+  .reveal { padding: 10px 14px; margin-bottom: 8px; }
+  .r-year { margin-top: 4px; }
+  .actions { gap: 8px; }
+  .judge { margin-bottom: 8px; } .judge p { margin: 0 0 6px; }
+  #playing h2 { font-size: 23px; margin: 4px 0 2px; }
+  #playSub { margin-bottom: 6px; }
+}
+/* si falta sitio, «Revelar» y «Siguiente» van en la misma línea */
+@media (max-height: 620px) and (min-width: 350px) and (max-width: 559px) {
+  .actions { grid-template-columns: auto 1fr; }
+  .actions .btn { padding-left: 14px; padding-right: 14px; }
+  .actions .btn.accent { font-size: 16px; }
+}
+
+/* poca altura: al revelar o si hay un error, el disco cede el sitio a lo importante */
+@media (max-height: 700px) {
+  .play-area { min-height: 104px; }
+  #playing:has(#reveal:not([hidden])) #playTitle, #playing:has(#reveal:not([hidden])) #playSub,
+  #playing:has(#errorBox:not([hidden])) #playSub { display: none; }
+  #playing:has(#reveal:not([hidden])) .center-btn, #playing:has(#errorBox:not([hidden])) .center-btn { width: 72px; height: 72px; font-size: 24px; }
+  .error { padding: 10px 12px; margin-bottom: 8px; font-size: 13px; } .error p { margin-bottom: 8px; }
+}
+
+/* Duo abierto en vertical */
+@media (min-width: 600px) and (min-height: 700px) {
+  .logo { width: min(62vw, 440px); margin-top: 10px; }
+  .scan-btn { font-size: 21px; }
+  .btn { font-size: 18px; } .btn.small { font-size: 15px; }
+  .mode-line { font-size: 16px; } .hint { font-size: 15px; max-width: none; }
+  .center-btn { width: 120px; height: 120px; font-size: 38px; }
+  .center-btn.big-play { width: 176px; height: 176px; font-size: 22px; }
+  .reveal, .error, .actions, .timer, .judge { max-width: 520px; }
+  #playing h2 { font-size: 34px; }
+  .r-artist { font-size: 23px; } .r-title { font-size: 19px; }
+  .top, .scroll { max-width: 620px; }
+}
+
+/* apaisado (cualquier iPhone, y el Duo abierto o cerrado): el disco a la izquierda y los controles a la derecha.
+ * Las dos mitades dejan libre el centro, que es por donde se pliega el Duo. */
+@media (orientation: landscape) and (min-width: 560px) {
+  .screen { padding-top: calc(var(--safe-t) + 8px); padding-bottom: calc(var(--safe-b) + 10px); }
+  #home.active, #playing.active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 36px;
+    justify-items: center; align-content: safe center; }
+  #home > *, #playing > * { grid-column: 2; }
+  #home > .hero, #playing > .play-area { grid-column: 1; grid-row: 1 / span 14; align-self: start; position: sticky; top: 0;
+    width: 100%; min-height: 0; height: calc(100vh - var(--safe-t) - var(--safe-b) - 18px); }
+  @supports (height: 100dvh) {
+    #home > .hero, #playing > .play-area { height: calc(100dvh - var(--safe-t) - var(--safe-b) - 18px); }
+  }
+  .hero { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 78%, transparent);
+    mask-image: linear-gradient(90deg, #000 78%, transparent); --d: min(38vw, 88vh); }
+  .rings { width: min(38vw, 80vh); }
+  .logo { width: min(100%, 48vh, 340px); margin: 0 0 6px; }
+  .hint { display: none; }
+  .home-row { gap: 6px; }
+  .top { min-height: 44px; }
+  .top, .scroll { max-width: 860px; }
+  .share-body { max-width: 560px; }
+  .scan-bottom { bottom: calc(var(--safe-b) + 8px); }
+  .scan-bottom p { margin-bottom: 2px; }
+  .scan-frame { padding-bottom: 34px; }
+  .winner { gap: 4px; padding: 12px; } .winner .trophy { font-size: 52px; line-height: 1; }
+  .actions { grid-template-columns: auto 1fr; }
+  .actions .btn { padding: 13px 14px; }
+}
+@supports (container-type: size) {
+  @media (orientation: landscape) and (min-width: 560px) { .hero { --d: min(88cqw, 96cqh, 460px); } }
+}
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 420px) {
+  .btn { padding-top: 10px; padding-bottom: 10px; } .btn.small { padding: 7px 12px; }
+  .game-btn { padding: 8px 14px; margin: 3px 0; }
+  .icon-btn { width: 40px; height: 40px; }
+  .mode-line { margin: 2px 0; font-size: 13px; }
+  #playing h2 { font-size: 22px; margin: 2px 0; } #playSub { margin-bottom: 6px; }
+  .reveal { padding: 8px 12px; margin-bottom: 8px; } .r-year { margin-top: 2px; }
+  .judge { margin-bottom: 6px; } .judge p { margin: 0 0 4px; }
+}
+@media (orientation: landscape) and (min-width: 860px) and (min-height: 500px) {      /* Duo abierto */
+  .logo { width: min(100%, 420px); margin-bottom: 18px; }
+  .scan-btn { font-size: 21px; }
+  .mode-line { font-size: 16px; }
+  .center-btn { width: 116px; height: 116px; font-size: 36px; }
+  .center-btn.big-play { width: 170px; height: 170px; font-size: 22px; }
+  #playing h2 { font-size: 34px; margin-top: 18px; }
+  .r-artist { font-size: 22px; } .r-title { font-size: 18px; }
+}
+
+/* con anchura de sobra, las listas van en dos columnas */
+@media (min-width: 600px) {
+  .players, .pl-list { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+  .players > p { grid-column: 1 / -1; }
+  #histList { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 6px; }
+  .hist-row { margin-bottom: 0; }
+}

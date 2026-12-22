@@ -1,5 +1,5 @@
 // Guarda la app en el móvil para que abra al instante (la música siempre necesita internet).
-const CACHE = "tarjetas-v6";
+const CACHE = "tarjetas-v7";
 const FILES = ["./", "index.html", "styles.css", "app.js", "jsQR.js", "qr-worker.js", "zxing.js", "zxing_reader.wasm", "manifest.webmanifest",
                "Surco.ttf", "rotulo.svg", "surcos.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "share-qr.png"];
 
