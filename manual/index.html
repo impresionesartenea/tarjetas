@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0c">
+<title>Cómo se juega · Eso Es de Mi Época</title>
+<meta name="description" content="Manual de juego de Eso Es de Mi Época: escucha, adivina el año y ordena tu línea del tiempo.">
+<link rel="icon" href="../icon-192.png">
+<style>
+@font-face { font-family: "Surco"; src: url("../Surco.ttf") format("truetype"); font-display: block; }
+:root { --bg: #0a0a0c; --panel: #17171d; --line: #33333f; --txt: #fff; --soft: #b9b9c6; --yellow: #ffd43b; --pink: #ff2e93; --orange: #ff8a2a;
+  --green: #3be36b; --cyan: #22e3e8; --blue: #2f8cff; --surco: "Surco", system-ui, sans-serif;
+  --l: max(22px, env(safe-area-inset-left)); --r: max(22px, env(safe-area-inset-right)); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; color: var(--txt); font: 400 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; overflow-x: clip; }
+main { padding: 0 var(--r) calc(env(safe-area-inset-bottom) + 48px) var(--l); max-width: 1040px; margin: 0 auto; }
+h1, h2, h3, p, ol, ul { margin: 0; }
+h2 { font: 400 clamp(28px, 7.4vw, 42px)/1.12 var(--surco); color: var(--yellow); text-wrap: balance; }
+h3 { font: 400 21px/1.2 var(--surco); }
+section { padding-top: 60px; }
+section > p { color: var(--soft); max-width: 60ch; margin-top: 12px; }
+b { color: var(--txt); }
+
+.back { display: none; position: fixed; z-index: 2; right: var(--r); bottom: calc(env(safe-area-inset-bottom) + 16px); background: var(--pink); color: #0a0a0c;
+  font-weight: 700; text-decoration: none; border-radius: 999px; padding: 12px 20px; }
+.inapp .back { display: block; } .inapp main { padding-bottom: calc(env(safe-area-inset-bottom) + 100px); }
+
+/* portada: el disco de la caja, con los surcos saliendo hacia la derecha */
+.hero { position: relative; padding: calc(env(safe-area-inset-top) + 34px) 0 0; }
+.hero .name { display: block; width: min(78%, 400px); height: auto; }
+.disc { position: relative; height: clamp(190px, 50vw, 300px); margin: 26px calc(-1 * var(--r)) 0 0; overflow: hidden; }
+.disc img { position: absolute; left: 0; top: 0; height: 100%; width: auto; max-width: none; }
+.disc p { position: absolute; left: calc(clamp(190px, 50vw, 300px) * .27); right: 0; top: 50%; transform: translateY(-50%);
+  font: 400 clamp(23px, 6.6vw, 44px)/1.14 var(--surco); }
+.disc em { font-style: normal; color: var(--pink); }
+.goal { margin-top: 26px; font-size: 19px; color: var(--soft); max-width: 54ch; }
+
+.prep { list-style: none; padding: 0; margin-top: 20px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.prep li { display: grid; grid-template-columns: 64px 1fr; gap: 16px; align-items: center; color: var(--soft); }
+.prep svg { width: 64px; height: 64px; }
+
+.steps { list-style: none; padding: 0; margin-top: 22px; counter-reset: s; border-left: 3px solid var(--line); }
+.steps li { counter-increment: s; position: relative; padding: 0 0 26px 30px; color: var(--soft); max-width: 62ch; }
+.steps li:last-child { padding-bottom: 0; }
+.steps li::before { content: counter(s); position: absolute; left: -19px; top: -4px; width: 35px; height: 35px; border-radius: 50%; background: var(--c); color: #0a0a0c;
+  font: 400 19px/35px var(--surco); text-align: center; box-shadow: 0 0 0 6px var(--bg); }
+.steps h3 { color: var(--txt); margin-bottom: 5px; }
+
+/* prueba un turno */
+.try { margin-top: 34px; background: var(--panel); border-radius: 26px; padding: 24px 18px 22px; text-align: center; }
+.try .q { font-size: 17px; margin-top: 8px; color: var(--soft); }
+.line { display: flex; justify-content: center; align-items: center; margin: 20px 0 16px; }
+.card { width: clamp(50px, 17.5vw, 104px); aspect-ratio: 1; border-radius: 12px; display: grid; place-items: center; font: 400 clamp(17px, 5.4vw, 30px)/1 var(--surco);
+  color: #0a0a0c; background: var(--c); flex: none; }
+.gap { flex: 0 1 60px; min-width: 38px; height: clamp(58px, 18vw, 104px); border: 0; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; }
+.gap i { width: 30px; height: 30px; border-radius: 50%; border: 2px dashed #7c7c8c; font: 400 20px/27px var(--surco); color: #fff; font-style: normal; }
+.gap:focus-visible i, .gap:hover i { border-color: var(--yellow); color: var(--yellow); }
+.gap.hit, .gap.miss { flex: none; width: calc(clamp(50px, 17.5vw, 104px) + 12px); }
+.gap .card { animation: flip .5s ease-out; }
+.gap.miss .card { opacity: .5; text-decoration: line-through; }
+@keyframes flip { from { transform: rotateY(90deg); } }
+.say { min-height: 3.1em; margin: 0 auto; max-width: 46ch; color: var(--soft); }
+.again { margin-top: 10px; background: none; border: 1px solid var(--line); border-radius: 999px; color: var(--txt); font: inherit; font-weight: 600; padding: 10px 20px; min-height: 44px; }
+
+.tokens { margin-top: 22px; display: grid; gap: 0 40px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.tok { display: grid; grid-template-columns: 62px 1fr; gap: 4px 16px; align-content: start; grid-template-rows: auto 1fr; padding: 18px 0; border-top: 1px solid var(--line); }
+.coin { grid-row: span 2; width: 62px; height: 62px; border-radius: 50%; background: var(--c); color: #0a0a0c; display: grid; place-items: center;
+  font: 400 25px/1 var(--surco); box-shadow: inset 0 0 0 4px var(--bg), inset 0 0 0 6px var(--c); }
+.tok p { color: var(--soft); }
+
+.vars { margin-top: 20px; display: grid; gap: 22px 40px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.vars h3 { color: var(--c); margin-bottom: 4px; } .vars p { color: var(--soft); }
+details { border-top: 1px solid var(--line); padding: 4px 0; } details:last-child { border-bottom: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 600; padding: 13px 0; min-height: 44px; }
+details p { color: var(--soft); padding: 0 0 16px; max-width: 62ch; }
+.faq { margin-top: 18px; }
+footer { margin-top: 60px; }
+.bar { display: grid; grid-template-columns: repeat(8, 1fr); height: 6px; border-radius: 3px; overflow: hidden; }
+footer p { margin-top: 18px; font: 400 21px/1.25 var(--surco); }
+:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; border-radius: 8px; }
+@media (min-width: 760px) {
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; align-items: start; }
+  .two .try { margin-top: 22px; position: sticky; top: 22px; }
+  .two h2 { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .gap .card { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <h1><img class="name" src="../rotulo.svg" alt="Eso Es de Mi Época: cómo se juega"></h1>
+    <div class="disc"><img src="../surcos.svg" alt=""><p>Suena una canción.<br><em>¿De qué año es?</em></p></div>
+    <p class="goal">Gana quien antes reúna <b>10 cartas bien ordenadas</b> por año en su línea del tiempo.</p>
+  </header>
+
+  <section>
+    <h2>Antes de empezar</h2>
+    <ul class="prep">
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="8" width="48" height="48" rx="8" fill="#3be36b"/><text x="32" y="39" text-anchor="middle" font-family="Surco" font-size="17" fill="#0a0a0c">1983</text></svg>
+        <span><b>Una carta para cada uno</b>, con el año a la vista. Es el inicio de tu línea del tiempo.</span></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="25" cy="36" r="18" fill="#ff8a2a"/><circle cx="39" cy="28" r="18" fill="#ffd43b" stroke="#0a0a0c" stroke-width="3"/><path d="M39 17q1.6 9.400 11 11q-9.400 1.600-11 11q-1.600-9.400-11-11q9.400-1.600 11-11z" fill="#0a0a0c"/></svg>
+        <span><b>Dos fichas para cada uno.</b> Sirven para saltar canciones y robar cartas.</span></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="12" y="16" width="44" height="44" rx="8" fill="#33333f"/><rect x="7" y="8" width="44" height="44" rx="8" fill="#0a0a0c" stroke="#ff2e93" stroke-width="2.500"/><g fill="#fff"><path d="M15 16h11v11h-11zM32 16h11v11h-11zM15 33h11v11h-11z"/><path d="M32 33h5v5h-5zM38 39h5v5h-5z"/></g><g fill="#0a0a0c"><path d="M18 19h5v5h-5zM35 19h5v5h-5zM18 36h5v5h-5z"/></g></svg>
+        <span><b>El resto, en un montón</b> con el QR hacia arriba, y un móvil con la app del juego.</span></li>
+    </ul>
+  </section>
+
+  <section class="two">
+    <h2>Tu turno</h2>
+    <ol class="steps">
+      <li style="--c:var(--pink)"><h3>Escanea</h3>Otro jugador coge la carta de arriba y lee su QR con la app. La canción suena sin decir cuál es.</li>
+      <li style="--c:var(--orange)"><h3>Coloca</h3>Pon la carta en tu línea del tiempo, sin girarla: antes, después o entre dos de las que ya tienes.</li>
+      <li style="--c:var(--yellow)"><h3>Gira</h3>Mira el año. Si encaja en ese hueco, <b>te la quedas</b>. Si no, se descarta.</li>
+      <li style="--c:var(--cyan)"><h3>Pasa el turno</h3>Le toca a quien tengas a la izquierda.</li>
+    </ol>
+    <div class="try">
+      <h3>Pruébalo</h3>
+      <p class="q">Suena <b>«Losing My Religion»</b>, de R.E.M. Toca el hueco donde la pondrías.</p>
+      <div class="line" id="line"></div>
+      <p class="say" id="say" aria-live="polite"></p>
+      <button class="again" id="again" hidden>Otra vez</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Las fichas</h2>
+    <p>Empiezas con dos y puedes tener cinco como máximo.</p>
+    <div class="tokens">
+      <div class="tok" style="--c:var(--green)"><span class="coin">+1</span><h3>Di título y artista</h3><p>Si dices los dos antes de girar la carta, ganas una ficha.</p></div>
+      <div class="tok" style="--c:var(--yellow)"><span class="coin">1</span><h3>Salta la canción</h3><p>¿No te suena? Descarta la carta y escanea otra.</p></div>
+      <div class="tok" style="--c:var(--pink)"><span class="coin">1</span><h3>¡Robo!</h3><p>¿Crees que otro la ha puesto mal? Antes de que la gire, señala tú otro hueco. Si él falla y tú aciertas, la carta es tuya.</p></div>
+      <div class="tok" style="--c:var(--cyan)"><span class="coin">3</span><h3>Compra una carta</h3><p>Coge la primera del montón, mira el año y colócala en su sitio.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Otras formas de jugar</h2>
+    <div class="vars">
+      <div style="--c:var(--green)"><h3>Fácil</h3><p>Para quedarte la carta basta con acertar la década.</p></div>
+      <div style="--c:var(--pink)"><h3>Experto</h3><p>Además del hueco, tienes que decir el título y el artista.</p></div>
+      <div style="--c:var(--cyan)"><h3>Por equipos</h3><p>Compartís una línea del tiempo y os turnáis para colocar.</p></div>
+      <div style="--c:var(--orange)"><h3>Solista o grupo</h3><p>Antes de girarla, di si canta una persona o un grupo. Lo dice el icono de la esquina.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Dudas rápidas</h2>
+    <div class="faq">
+      <details><summary>¿Y si el año es igual que el de otra carta?</summary><p>Vale a cualquiera de los dos lados.</p></details>
+      <details><summary>¿Qué año cuenta si la app dice otro?</summary><p>Siempre el que está impreso en la carta.</p></details>
+      <details><summary>¿Y si roban varios a la vez?</summary><p>Cada uno gasta una ficha y señala un hueco distinto. Se la lleva quien acierte.</p></details>
+      <details><summary>¿Quién lleva la cuenta?</summary><p>La app, en «Modo partida»: turnos, cartas, fichas, tiempo y el resumen final.</p></details>
+      <details><summary>No suena la canción</summary><p>Sube el volumen y comprueba que tienes internet. Si usas Spotify, abre su app un momento, vuelve y pulsa «Reintentar».</p></details>
+    </div>
+  </section>
+
+  <footer>
+    <div class="bar" aria-hidden="true"><i style="background:#ff4d4d"></i><i style="background:#ff8a2a"></i><i style="background:#ffd43b"></i><i style="background:#3be36b"></i><i style="background:#22e3e8"></i><i style="background:#2f8cff"></i><i style="background:#9c5cf0"></i><i style="background:#ff2e93"></i></div>
+    <p>Ahora sí: ¡que suene!</p>
+  </footer>
+</main>
+<a class="back" href="../">Volver al juego</a>
+<script>
+"use strict";
+// Dentro de la app instalada no hay botón «atrás»: solo entonces se muestra el de volver
+if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) document.documentElement.classList.add("inapp");
+const CARDS = [["1975", "#ffd43b"], ["1983", "#3be36b"], ["1999", "#2f8cff"]], RIGHT = 2;
+const line = document.getElementById("line"), say = document.getElementById("say"), again = document.getElementById("again");
+const WHERE = ["antes de 1975", "entre 1975 y 1983", "entre 1983 y 1999", "después de 1999"];
+function draw(pick) {
+  line.innerHTML = "";
+  for (let i = 0; i <= CARDS.length; i++) {
+    if (pick === undefined || pick === i) {
+      const b = document.createElement("button");
+      b.className = "gap" + (pick === undefined ? "" : i === RIGHT ? " hit" : " miss");
+      b.setAttribute("aria-label", "Ponerla " + WHERE[i]);
+      b.innerHTML = pick === undefined ? "<i>+</i>" : '<span class="card" style="--c:#9c5cf0">1991</span>';
+      b.disabled = pick !== undefined;
+      b.onclick = () => play(i);
+      line.append(b);
+    }
+    if (CARDS[i]) line.insertAdjacentHTML("beforeend", `<span class="card" style="--c:${CARDS[i][1]}">${CARDS[i][0]}</span>`);
+  }
+}
+function play(i) {
+  draw(i);
+  say.innerHTML = i === RIGHT ? "<b>¡Bien!</b> Es de 1991 y encaja entre 1983 y 1999. Te la quedas."
+    : `Es de <b>1991</b>: no va ${WHERE[i]}. Se descarta… y si alguien te la quería robar, es su momento.`;
+  again.hidden = false;
+}
+again.onclick = () => { draw(); say.textContent = ""; again.hidden = true; line.querySelector("button").focus(); };
+draw();
+</script>
+</body>
+</html>
