@@ -55,6 +55,11 @@
       <h3>Jugadores</h3>
       <div class="copy-row"><input id="playerName" placeholder="Nombre del jugador" maxlength="18" autocomplete="off">
         <button class="btn small accent" id="btnAddPlayer">Añadir</button></div>
+      <div class="seg" id="teamSeg" style="margin-top:10px"><button data-v="0">Individual</button><button data-v="1">Por equipos</button></div>
+      <div id="teamTools" class="team-tools" hidden>
+        <div class="seg three" id="nTeamSeg"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div>
+        <button class="btn small ghost" id="btnShuffleTeams">🔀 Repartir al azar</button>
+      </div>
       <div id="setupList" class="players"></div>
       <h3>Opciones</h3>
       <label>Tarjetas para ganar</label>
@@ -63,10 +68,10 @@
       <div class="seg four" id="timerSeg"><button data-v="0">Sin tiempo</button><button data-v="30">30 s</button>
         <button data-v="45">45 s</button><button data-v="60">60 s</button></div>
       <button class="btn accent wide" id="btnStartGame">Empezar partida</button>
+      <button class="btn ghost wide" id="btnLast" hidden>🏆 Resumen de la última partida</button>
     </div>
     <div id="gameBoard" hidden>
-      <p class="muted small">Meta: <b id="goalTxt"></b> tarjetas en la línea del tiempo. El turno avanza solo al
-        marcar «Acertó» o «Falló».</p>
+      <p class="muted small">Meta: <b id="goalTxt"></b> tarjetas en la línea del tiempo.</p>
       <div id="board" class="players"></div>
       <div class="row" style="margin-top:14px">
         <button class="btn accent" id="btnPlayTurn">Escanear (turno)</button>
@@ -74,7 +79,14 @@
       </div>
       <div class="row" style="margin-top:10px">
         <button class="btn ghost" id="btnGameHistory">📜 Canciones que han sonado</button>
+        <button class="btn ghost" id="btnUndoBoard" hidden></button>
       </div>
+      <details class="help"><summary>Para qué sirven las fichas</summary>
+        <p class="muted small"><b>Saltar (1):</b> cambias de canción si no te suena.<br>
+          <b>¡Robo! (1):</b> otro señala dónde cree que va la carta. Si tú fallas y él acierta, se la queda.<br>
+          <b>Comprar (3):</b> coges una carta del mazo y la colocas directamente en su sitio.<br>
+          <b>Ganar una ficha:</b> di el título y el artista antes de revelar la canción. El máximo son 5.</p>
+        <p class="small"><a href="manual/" style="color:var(--yellow)">Ver el manual completo</a></p></details>
     </div>
   </div>
 </section>
@@ -153,7 +165,7 @@
     <div class="rings spin" id="playRings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <button class="center-btn" id="btnPlayPause" aria-label="Pausa">❚❚</button>
   </div>
-  <div id="turnChip" class="turn-chip" hidden></div>
+  <button id="turnChip" class="turn-chip" hidden></button>
   <h2 id="playTitle">Sonando…</h2>
   <p id="playSub" class="muted">¿De qué año es?</p>
   <div id="timer" class="timer" hidden><div class="timer-bar" id="timerBar"></div><span id="timerTxt"></span></div>
@@ -162,6 +174,7 @@
     <div class="r-artist" id="rArtist"></div>
     <div class="r-title" id="rTitle"></div>
     <div class="r-year muted" id="rYear"></div>
+    <button class="btn small named" id="btnNamed" hidden></button>
   </div>
 
   <div id="errorBox" class="error" hidden>
@@ -175,18 +188,43 @@
 
   <div id="judge" class="judge" hidden>
     <p class="muted small" id="judgeQ">¿La ha colocado bien en su línea del tiempo?</p>
+    <div class="row tok-row" id="tokRow"><button class="btn small ghost" id="btnSkip">⏭ Saltar · 1 🪙</button>
+      <button class="btn small ghost" id="btnSteal">✋ ¡Robo! · 1 🪙</button></div>
     <div class="row"><button class="btn ok-btn" id="btnHit">✓ Acertó</button>
       <button class="btn ghost" id="btnMiss">✗ Falló</button></div>
   </div>
 
-  <div id="winner" class="winner" hidden>
-    <div class="trophy">🏆</div><h2 id="winnerTxt"></h2>
-    <button class="btn accent" id="btnWinnerOk">Ver marcador</button>
-  </div>
+  <button class="btn small ghost undo" id="btnUndo" hidden>↶ Deshacer</button>
 
   <div class="actions">
     <button class="btn ghost" id="btnReveal">Revelar canción</button>
     <button class="btn accent" id="btnNext">Escanear siguiente</button>
+  </div>
+</section>
+
+<div id="winner" class="winner" hidden>
+  <div class="trophy">🏆</div><h2 id="winnerTxt"></h2>
+  <button class="btn accent" id="btnWinnerOk">Ver resumen</button>
+  <button class="btn small ghost" id="btnUndoWin">↶ Deshacer</button>
+</div>
+
+<div id="sheet" class="sheet" hidden><div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <h3 id="sheetTitle"></h3><p class="muted small" id="sheetText"></p><div id="sheetOpts" class="sheet-opts"></div></div></div>
+
+<!-- ============ RESUMEN ============ -->
+<section id="summary" class="screen">
+  <header class="top">
+    <button class="icon-btn" id="btnSumClose" aria-label="Volver">‹</button>
+    <div class="brand small">Resumen</div>
+    <span class="icon-btn ghost"></span>
+  </header>
+  <div class="scroll">
+    <div id="sumList" class="players"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn accent" id="btnShareSummary">Compartir imagen</button>
+      <button class="btn ghost" id="btnRematch">Jugar otra</button>
+    </div>
+    <img id="sumImg" class="sum-img" alt="Resumen de la partida" hidden>
   </div>
 </section>
 

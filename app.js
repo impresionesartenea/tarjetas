@@ -24,6 +24,7 @@ function toast(msg, ms = 2800) {
 }
 function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
+  if (typeof keepAwake === "function") keepAwake();
 }
 function b64urlToText(s) {
   s = s.replace(/-/g, "+").replace(/_/g, "/");
@@ -275,8 +276,8 @@ async function handleCode(text, forceEngine) {
   $("#btnReveal").textContent = "Revelar canción";
   $("#playTitle").textContent = "Cargando…";
   $("#playSub").textContent = "";
-  $("#judge").hidden = true;
-  if (typeof stopTimer === "function") stopTimer();
+  ["#judge", "#btnUndo", "#btnNamed", "#turnChip"].forEach((s) => { $(s).hidden = true; });
+  stopTimer();
   setPlaying(false);
 
   let engine = forceEngine || getMode();
@@ -501,55 +502,121 @@ async function loadDevices() {
 }
 
 // ------------------------------------------------------------------ modo partida
-// Cada jugador empieza con 1 tarjeta en su línea del tiempo y 2 fichas. Gana quien llega antes a la meta.
+// Cada jugador (o equipo) empieza con 1 tarjeta en su línea del tiempo y 2 fichas. Gana quien llega antes a la meta.
+// Fichas: saltar la canción cuesta 1, robar cuesta 1, comprar una carta cuesta 3. Decir título y artista da 1 (máximo 5).
+const MAX_TOKENS = 5, BUY_COST = 3;
+const TEAMS = [["Rosa", "#ff2e93"], ["Amarillo", "#ffd43b"], ["Turquesa", "#22e3e8"], ["Naranja", "#ff8a2a"]];
 let game = store.get("game", null);
-let timerInt = null, judged = false;
+let timerInt = null;
+let turn = null;            // la canción que suena: { seq, key, p, thieves, named, revealed, judged, year }
+let keepTurn = false;       // «Reintentar» no empieza un turno nuevo
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function saveGame() { store.set("game", game); }
 function gameActive() { return !!(game && game.active && game.players.length); }
-function ensureGame() { if (!game) game = { players: [], turn: 0, goal: 10, timer: 0, active: false }; }
+function ensureGame() {
+  if (!game) game = { players: [], turn: 0, goal: 10, timer: 0, active: false };
+  if (!game.roster) game.roster = game.players.map((p, i) => ({ name: p.name, team: i % 2 }));   // partidas de antes
+  if (!game.nTeams) game.nTeams = 2;
+}
+function newStats() { return { n: 0, hits: 0, steals: 0, named: 0, dec: {} }; }
+function memberOf(p) { return p.members?.length ? p.members[(p.m || 0) % p.members.length] : ""; }
+function whoPlays(p) { const m = memberOf(p); return m ? `${p.name} (${m})` : p.name; }
+
+// ---- deshacer: se guarda el marcador antes de cada cambio
+function snapshot(label) {
+  const { undo, played, last, roster, ...g } = game;
+  game.undo = [...(undo || []), { label, g: JSON.stringify(g), t: turn ? JSON.stringify(turn) : null }].slice(-15);
+}
+function undoLast() {
+  const u = game?.undo?.pop();
+  if (!u) { toast("No hay nada que deshacer."); return; }
+  Object.assign(game, JSON.parse(u.g));
+  const old = u.t && JSON.parse(u.t);
+  if (old && turn && old.seq === turn.seq) turn = old;
+  $("#winner").hidden = true;
+  saveGame(); renderGame(); renderTurn();
+  toast(`Deshecho: ${u.label}.`);
+}
+
+// ---- menú que sube desde abajo para elegir a alguien
+function pick(title, text, options) {
+  return new Promise((done) => {
+    const s = $("#sheet");
+    $("#sheetTitle").textContent = title;
+    $("#sheetText").textContent = text;
+    $("#sheetOpts").innerHTML = options.map((o, i) => `<button class="btn ${o.main ? "accent" : "ghost"}" data-i="${i}">${esc(o.label)}</button>`).join("");
+    s.hidden = false;
+    s.onclick = (e) => {
+      const b = e.target.closest("[data-i]");
+      if (!b && e.target !== s) return;
+      s.hidden = true; s.onclick = null;
+      done(b ? options[+b.dataset.i].value : undefined);
+    };
+  });
+}
 
 function renderGame() {
   ensureGame();
   const setup = !gameActive();
   $("#gameSetup").hidden = !setup;
   $("#gameBoard").hidden = setup;
-  document.querySelectorAll("#goalSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.v === game.goal));
-  document.querySelectorAll("#timerSeg button").forEach((b) => b.classList.toggle("on", +b.dataset.v === game.timer));
-  $("#setupList").innerHTML = game.players.map((p, i) =>
-    `<div class="player"><span class="pname">${esc(p.name)}</span>
-       ${p.cards ? `<span class="muted small">${p.cards} tarj.</span>` : ""}
-       <button class="x-btn" data-del="${i}" aria-label="Quitar">✕</button></div>`).join("")
-    || '<p class="muted small">Añade a los jugadores (se juega desde 2).</p>';
+  const on = (sel, v) => document.querySelectorAll(sel + " button").forEach((b) => b.classList.toggle("on", +b.dataset.v === v));
+  on("#goalSeg", game.goal); on("#timerSeg", game.timer); on("#teamSeg", game.teams ? 1 : 0); on("#nTeamSeg", game.nTeams);
+  $("#teamTools").hidden = !game.teams;
+  const row = (r, i) => `<div class="player"><span class="pname">${esc(r.name)}</span>
+      ${game.teams ? `<button class="btn small ghost" data-move="${i}">Cambiar ⇄</button>` : ""}
+      <button class="x-btn" data-del="${i}" aria-label="Quitar a ${esc(r.name)}">✕</button></div>`;
+  const all = game.roster.map((r, i) => ({ r, i, t: (r.team || 0) % game.nTeams }));
+  $("#setupList").innerHTML = !all.length ? '<p class="muted small">Añade a los jugadores (se juega desde 2).</p>'
+    : !game.teams ? all.map((x) => row(x.r, x.i)).join("")
+    : TEAMS.slice(0, game.nTeams).map(([n, c], t) => `<div class="team" style="--c:${c}"><h4>Equipo ${n}</h4>`
+        + (all.filter((x) => x.t === t).map((x) => row(x.r, x.i)).join("") || '<p class="muted small">Sin jugadores</p>') + "</div>").join("");
+  $("#btnLast").hidden = !game.last;
   $("#goalTxt").textContent = game.goal;
   $("#board").innerHTML = game.players.map((p, i) =>
-    `<div class="player ${i === game.turn ? "turn" : ""}">
+    `<div class="player ${i === game.turn ? "turn" : ""}" ${p.color ? `style="--c:${p.color}"` : ""}>
        <span class="cards">${p.cards}<small>tarjetas</small></span>
-       <span class="pname">${i === game.turn ? "▶ " : ""}${esc(p.name)}</span>
-       <div class="tokens"><button data-tok="${i}" data-d="-1">−</button><span>🪙 ${p.tokens}</span>
-         <button data-tok="${i}" data-d="1">+</button></div></div>`).join("");
+       <span class="pname">${i === game.turn ? "▶ " : ""}${esc(p.name)}${p.members ? `<small>${esc(p.members.join(", "))}</small>` : ""}</span>
+       <div class="tokens"><button data-tok="${i}" data-d="-1" aria-label="Quitar ficha">−</button><span>🪙 ${p.tokens}</span>
+         <button data-tok="${i}" data-d="1" aria-label="Dar ficha">+</button></div>
+       ${p.tokens >= BUY_COST ? `<button class="btn small buy" data-buy="${i}">Comprar carta · ${BUY_COST} 🪙</button>` : ""}</div>`).join("");
   $("#gameBtnText").textContent = gameActive() ? `Partida · turno de ${game.players[game.turn].name}` : "Modo partida";
+  $("#btnPlayTurn").textContent = songPending() ? "‹ Volver a la canción" : "Escanear (turno)";
+  const u = game.undo?.at(-1);
+  $("#btnUndoBoard").hidden = !u;
+  $("#btnUndoBoard").textContent = u ? `↶ Deshacer: ${u.label}` : "";
+  keepAwake();
 }
+function songPending() { return !!(gameActive() && turn && !turn.judged && current && turn.key === current.key); }
 
 function addPlayer() {
   ensureGame();
   const name = ($("#playerName").value || "").trim();
   if (!name) return;
-  if (game.players.length >= 10) { toast("Máximo 10 jugadores."); return; }
-  game.players.push({ name, cards: 0, tokens: 2 });
+  if (game.roster.length >= (game.teams ? 16 : 10)) { toast(`Máximo ${game.teams ? 16 : 10} jugadores.`); return; }
+  const size = Array.from({ length: game.nTeams }, (_, t) => game.roster.filter((r) => (r.team || 0) % game.nTeams === t).length);
+  game.roster.push({ name, team: size.indexOf(Math.min(...size)) });      // al equipo con menos gente
   $("#playerName").value = "";
   saveGame(); renderGame();
 }
 
 function startGame() {
   ensureGame();
-  if (game.players.length < 1) { toast("Añade al menos un jugador."); return; }
-  game.players.forEach((p) => { p.cards = 1; p.tokens = 2; });
-  game.turn = 0;
-  game.active = true;
-  game.played = [];
-  saveGame(); renderGame();
-  toast(`¡Empieza ${game.players[0].name}! Cada uno pone su primera tarjeta con el año a la vista.`, 4000);
+  if (!game.roster.length) { toast("Añade al menos un jugador."); return; }
+  let players;
+  if (game.teams) {
+    players = TEAMS.slice(0, game.nTeams).map(([n, color], t) => ({ name: `Equipo ${n}`, color, m: 0,
+      members: game.roster.filter((r) => (r.team || 0) % game.nTeams === t).map((r) => r.name) })).filter((p) => p.members.length);
+    if (players.length < 2) { toast("Hacen falta al menos dos equipos con jugadores."); return; }
+  } else {
+    if (game.roster.length > 10) { toast("Sin equipos, el máximo es de 10 jugadores."); return; }
+    players = game.roster.map((r) => ({ name: r.name }));
+  }
+  game.players = players.map((p) => ({ ...p, cards: 1, tokens: 2, stats: newStats() }));
+  Object.assign(game, { turn: 0, active: true, played: [], undo: [] });
+  turn = null;
+  saveGame(); renderGame(); show("game");
+  toast(`¡Empieza ${whoPlays(game.players[0])}! Cada ${game.teams ? "equipo" : "uno"} pone su primera tarjeta con el año a la vista.`, 4000);
 }
 
 function stopTimer() {
@@ -560,15 +627,19 @@ function stopTimer() {
 }
 
 function gameTurnStart() {
-  if (!gameActive()) { $("#turnChip").hidden = true; $("#judge").hidden = true; return; }
-  judged = false;
-  const p = game.players[game.turn];
-  $("#turnChip").textContent = `Turno de ${p.name} · ${p.cards}/${game.goal} tarjetas`;
-  $("#turnChip").hidden = false;
-  $("#judgeQ").textContent = `¿${p.name} la ha colocado bien en su línea del tiempo?`;
-  $("#judge").hidden = false;
+  const keep = keepTurn && turn && turn.key === current?.key;
+  keepTurn = false;
+  if (!gameActive()) { turn = null; renderTurn(); return; }
+  if (!keep) {
+    // si se pasa a otra carta sin decir si acertó, las fichas de quienes iban a robar vuelven a su dueño
+    if (turn && !turn.judged) turn.thieves.forEach((i) => { if (game.players[i]) game.players[i].tokens = Math.min(MAX_TOKENS, game.players[i].tokens + 1); });
+    turn = { seq: Date.now(), key: current?.key, p: game.turn, thieves: [], named: false, revealed: false, judged: false,
+             year: +(current?.card?.year || current?.meta?.year) || 0 };
+    saveGame();
+  }
+  renderGame(); renderTurn();
   stopTimer();
-  if (game.timer > 0) {
+  if (game.timer > 0 && !turn.judged) {
     let left = game.timer;
     const t = $("#timer"), bar = $("#timerBar"), txt = $("#timerTxt");
     t.hidden = false;
@@ -588,26 +659,119 @@ function gameTurnStart() {
   }
 }
 
-function judgeTurn(hit) {
-  if (!gameActive() || judged) return;
-  judged = true;
-  stopTimer();
-  const p = game.players[game.turn];
-  if (hit) p.cards += 1;
-  $("#judge").hidden = true;
-  if (p.cards >= game.goal) {
-    game.active = false;
-    saveGame(); renderGame();
-    $("#winnerTxt").textContent = `¡${p.name} gana con ${p.cards} tarjetas!`;
-    $("#winner").hidden = false;
-    navigator.vibrate?.([100, 60, 100, 60, 300]);
-    return;
+// Todo lo que se ve de la partida mientras suena una canción sale de aquí
+function renderTurn() {
+  const live = gameActive() && turn, p = live && game.players[turn.p];
+  $("#turnChip").hidden = !live;
+  $("#judge").hidden = !live || turn.judged;
+  $("#btnNamed").hidden = !live;
+  $("#btnUndo").hidden = !(live && turn.judged && game.undo?.length);
+  if (!live) return;
+  $("#turnChip").textContent = turn.judged ? `Ahora le toca a ${whoPlays(game.players[game.turn])}` : `${whoPlays(p)} · ${p.cards}/${game.goal} tarjetas ›`;
+  const names = turn.thieves.map((i) => game.players[i].name);
+  $("#judgeQ").textContent = names.length ? `✋ Quiere robar: ${names.join(", ")}. ¿Y ${p.name}, la ha colocado bien?`
+    : `¿${p.name} la ha colocado bien?`;
+  $("#tokRow").hidden = turn.revealed;             // con la canción a la vista ya no vale saltar ni robar
+  $("#btnSkip").disabled = p.tokens < 1;
+  $("#btnSteal").disabled = !thiefOptions().length;
+  $("#btnNamed").disabled = turn.named || p.tokens >= MAX_TOKENS;
+  $("#btnNamed").textContent = turn.named ? `✓ Ficha para ${p.name}` : p.tokens >= MAX_TOKENS ? `${p.name} ya tiene ${MAX_TOKENS} fichas`
+    : `🪙 +1 a ${p.name} si dijo título y artista`;
+}
+function thiefOptions() {
+  return game.players.map((q, i) => ({ q, i })).filter(({ q, i }) => i !== turn.p && q.tokens > 0 && !turn.thieves.includes(i));
+}
+
+function skipSong() {
+  const p = game.players[turn.p];
+  if (turn.judged || p.tokens < 1) return;
+  snapshot(`${p.name} saltó una canción`);
+  turn.thieves.forEach((i) => { game.players[i].tokens = Math.min(MAX_TOKENS, game.players[i].tokens + 1); });
+  turn.thieves = [];
+  p.tokens -= 1;
+  saveGame(); stopTimer(); renderGame();
+  toast(`${p.name} gasta 1 ficha. Aparta la carta y coge otra.`, 3500);
+  if (current?.card?.free && freeActive()) freeNext(); else startScan();
+}
+
+async function steal() {
+  const seq = turn.seq;
+  const i = await pick("¿Quién quiere robar?", "Gasta 1 ficha y señala dónde iría la carta. Si acierta y el del turno falla, se la queda.",
+    [...thiefOptions().map(({ q, i }) => ({ label: `${q.name} · 🪙 ${q.tokens}`, value: i })), { label: "Nadie", value: undefined }]);
+  if (i === undefined || !turn || turn.seq !== seq || turn.judged) return;
+  snapshot(`${game.players[i].name} quería robar`);
+  game.players[i].tokens -= 1;
+  turn.thieves.push(i);
+  saveGame(); renderGame(); renderTurn();
+}
+
+function giveNamed() {
+  const p = game.players[turn.p];
+  if (turn.named || p.tokens >= MAX_TOKENS) return;
+  snapshot(`ficha de ${p.name}`);
+  p.tokens += 1; turn.named = true;
+  if (p.stats) p.stats.named += 1;
+  saveGame(); renderGame(); renderTurn();
+}
+
+async function judgeTurn(hit) {
+  if (!gameActive() || !turn || turn.judged) return;
+  const p = game.players[turn.p], seq = turn.seq;
+  let thief;
+  if (!hit && turn.thieves.length) {
+    thief = await pick("¿Quién la ha robado?", "Elige a quien señaló el sitio correcto.",
+      [...turn.thieves.map((i) => ({ label: game.players[i].name, value: i, main: true })), { label: "Nadie ha acertado", value: -1 }]);
+    if (thief === undefined || !turn || turn.seq !== seq || turn.judged) return;
   }
-  game.turn = (game.turn + 1) % game.players.length;
-  saveGame(); renderGame();
-  const next = game.players[game.turn].name;
-  $("#turnChip").textContent = `Ahora le toca a ${next}`;
-  toast(hit ? `¡Bien! ${p.name} tiene ${p.cards}. Le toca a ${next}.` : `Fallo. Le toca a ${next}.`);
+  snapshot(hit ? `${p.name} acertó` : thief >= 0 ? `robo de ${game.players[thief].name}` : `${p.name} falló`);
+  turn.judged = true;
+  stopTimer();
+  p.stats = p.stats || newStats();
+  p.stats.n += 1;
+  if (hit) { p.cards += 1; p.stats.hits += 1; }
+  if (turn.year) {
+    const d = Math.floor(turn.year / 10) * 10, x = (p.stats.dec[d] = p.stats.dec[d] || [0, 0]);
+    x[0] += 1; if (hit) x[1] += 1;
+  }
+  if (p.members) p.m = ((p.m || 0) + 1) % p.members.length;
+  let gets = hit ? p : null;
+  if (thief >= 0) {
+    gets = game.players[thief];
+    gets.cards += 1;
+    gets.stats = gets.stats || newStats();
+    gets.stats.steals += 1;
+  }
+  if (gets && checkWin(gets)) return;
+  game.turn = (turn.p + 1) % game.players.length;
+  saveGame(); renderGame(); renderTurn();
+  const next = whoPlays(game.players[game.turn]);
+  toast(hit ? `¡Bien! ${p.name} tiene ${p.cards}. Le toca a ${next}.` : gets ? `¡Robo! ${gets.name} se queda la carta. Le toca a ${next}.`
+    : `Fallo. Le toca a ${next}.`);
+}
+
+function checkWin(p) {
+  if (p.cards < game.goal) return false;
+  finishGame();
+  $("#winnerTxt").textContent = `¡${p.name} gana con ${p.cards} tarjetas!`;
+  $("#winner").hidden = false;
+  navigator.vibrate?.([100, 60, 100, 60, 300]);
+  return true;
+}
+function finishGame() {
+  game.active = false;
+  game.last = { at: Date.now(), goal: game.goal, players: JSON.parse(JSON.stringify(game.players)) };
+  saveGame(); stopTimer(); renderGame(); renderTurn();
+}
+
+function buyCard(i) {
+  const p = game.players[i];
+  if (p.tokens < BUY_COST) return;
+  if (!confirm(`¿${p.name} compra una carta por ${BUY_COST} fichas?\n\nCoge la siguiente del mazo, mírale el año y ponla en su sitio.`)) return;
+  snapshot(`${p.name} compró una carta`);
+  p.tokens -= BUY_COST; p.cards += 1;
+  if (checkWin(p)) return;
+  saveGame(); renderGame(); renderTurn();
+  toast(`${p.name} compra una carta: ya tiene ${p.cards}.`);
 }
 
 $("#btnGame").addEventListener("click", () => { renderGame(); show("game"); });
@@ -615,30 +779,150 @@ $("#btnGameClose").addEventListener("click", () => { renderGame(); show("home");
 $("#btnAddPlayer").addEventListener("click", addPlayer);
 $("#playerName").addEventListener("keydown", (e) => { if (e.key === "Enter") addPlayer(); });
 $("#setupList").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-del]"); if (!b) return;
-  game.players.splice(+b.dataset.del, 1); saveGame(); renderGame();
+  const d = e.target.closest("[data-del]"), m = e.target.closest("[data-move]");
+  if (d) game.roster.splice(+d.dataset.del, 1);
+  else if (m) { const r = game.roster[+m.dataset.move]; r.team = ((r.team || 0) % game.nTeams + 1) % game.nTeams; }
+  else return;
+  saveGame(); renderGame();
 });
-$("#goalSeg").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (!b) return; ensureGame(); game.goal = +b.dataset.v; saveGame(); renderGame();
-});
-$("#timerSeg").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (!b) return; ensureGame(); game.timer = +b.dataset.v; saveGame(); renderGame();
+[["#goalSeg", "goal"], ["#timerSeg", "timer"], ["#nTeamSeg", "nTeams"], ["#teamSeg", "teams"]].forEach(([sel, k]) =>
+  $(sel).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    ensureGame(); game[k] = k === "teams" ? b.dataset.v === "1" : +b.dataset.v; saveGame(); renderGame();
+  }));
+$("#btnShuffleTeams").addEventListener("click", () => {
+  shuffle(game.roster).forEach((r, i) => { r.team = i % game.nTeams; });
+  saveGame(); renderGame();
 });
 $("#btnStartGame").addEventListener("click", startGame);
 $("#board").addEventListener("click", (e) => {
+  const buy = e.target.closest("[data-buy]");
+  if (buy) { buyCard(+buy.dataset.buy); return; }
   const b = e.target.closest("[data-tok]"); if (!b) return;
-  const p = game.players[+b.dataset.tok];
-  p.tokens = Math.max(0, Math.min(5, p.tokens + +b.dataset.d));
-  saveGame(); renderGame();
+  const p = game.players[+b.dataset.tok], n = Math.max(0, Math.min(MAX_TOKENS, p.tokens + +b.dataset.d));
+  if (n === p.tokens) return;
+  snapshot(`fichas de ${p.name}`);
+  p.tokens = n;
+  saveGame(); renderGame(); renderTurn();
 });
-$("#btnPlayTurn").addEventListener("click", startScan);
+$("#btnPlayTurn").addEventListener("click", () => (songPending() ? show("playing") : startScan()));
 $("#btnEndGame").addEventListener("click", () => {
-  if (!confirm("¿Terminar la partida? Se borra el marcador.")) return;
-  game.active = false; saveGame(); stopTimer(); renderGame();
+  if (!confirm("¿Terminar la partida?")) return;
+  const played = game.players.some((p) => p.stats?.n);
+  finishGame();
+  if (played) openSummary();
 });
 $("#btnHit").addEventListener("click", () => judgeTurn(true));
 $("#btnMiss").addEventListener("click", () => judgeTurn(false));
-$("#btnWinnerOk").addEventListener("click", () => { $("#winner").hidden = true; renderGame(); show("game"); });
+$("#btnSkip").addEventListener("click", skipSong);
+$("#btnSteal").addEventListener("click", steal);
+$("#btnNamed").addEventListener("click", giveNamed);
+$("#btnUndo").addEventListener("click", undoLast);
+$("#btnUndoBoard").addEventListener("click", undoLast);
+$("#btnUndoWin").addEventListener("click", undoLast);
+$("#turnChip").addEventListener("click", () => { renderGame(); show("game"); });
+$("#btnWinnerOk").addEventListener("click", () => { $("#winner").hidden = true; openSummary(); });
+
+// ------------------------------------------------------------------ resumen final
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+function decadeName(d) { return d >= 2000 ? `años ${d}` : `años ${String(d).slice(2)}`; }
+// la década con peor porcentaje (si empatan, la que más veces ha salido); nada si no ha fallado ninguna
+function worstDecade(p) {
+  const l = Object.entries(p.stats?.dec || {}).filter(([, [n, h]]) => h < n).sort((a, b) => a[1][1] / a[1][0] - b[1][1] / b[1][0] || b[1][0] - a[1][0]);
+  return l.length ? +l[0][0] : 0;
+}
+function ranking() { return [...(game?.last?.players || [])].sort((a, b) => b.cards - a.cards || b.tokens - a.tokens); }
+function places(list) {       // con las mismas tarjetas y fichas se comparte el puesto
+  return list.map((p) => 1 + list.filter((q) => q.cards > p.cards || (q.cards === p.cards && q.tokens > p.tokens)).length);
+}
+let summaryBlob = null;
+function openSummary() {
+  const list = ranking(); if (!list.length) return;
+  const pos = places(list), medal = ["🥇", "🥈", "🥉"];
+  $("#sumList").innerHTML = list.map((p, i) => {
+    const s = p.stats || newStats(), w = worstDecade(p);
+    return `<div class="player sum ${pos[i] === 1 ? "turn" : ""}" ${p.color ? `style="--c:${p.color}"` : ""}>
+      <span class="medal">${medal[pos[i] - 1] || pos[i] + "º"}</span>
+      <span class="pname">${esc(p.name)}${p.members ? `<small>${esc(p.members.join(", "))}</small>` : ""}
+        <small>${s.n ? `${pct(s.hits, s.n)} % de aciertos (${s.hits} de ${s.n})` : "No llegó a jugar"}${s.steals ? ` · ${s.steals} robo${s.steals > 1 ? "s" : ""}` : ""}</small>
+        <small>${w ? `Se le resisten los ${decadeName(w)}` : s.n ? "Sin un solo fallo" : ""}</small></span>
+      <span class="cards">${p.cards}<small>tarjetas</small></span></div>`;
+  }).join("");
+  show("summary");
+  summaryBlob = null;
+  drawSummary().then((b) => { summaryBlob = b; }).catch(() => {});       // lista antes de pulsar: iOS solo comparte justo tras el toque
+}
+async function drawSummary() {
+  await Promise.all([document.fonts.load('60px "Surco"'), document.fonts.load('30px "Surco"')]).catch(() => {});
+  const list = ranking().slice(0, 10), pos = places(list), W = 1080, top = 520, rowH = 132, H = Math.max(1080, top + list.length * rowH + 130);
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  c.width = W; c.height = H;
+  x.fillStyle = "#0a0a0c"; x.fillRect(0, 0, W, H);
+  const cols = ["#ff4d4d", "#ff8a2a", "#ffd43b", "#3be36b", "#22e3e8", "#2f8cff", "#9c5cf0", "#ff2e93"];
+  x.lineWidth = 7;
+  cols.forEach((k, i) => { x.strokeStyle = k; x.beginPath(); x.arc(W, 0, 330 - i * 17, 0, Math.PI * 2); x.stroke(); });
+  const fit = (t, max, size, font) => { do { x.font = font.replace("#", size); size -= 2; } while (x.measureText(t).width > max && size > 18); };
+  const img = new Image(); img.src = "rotulo.svg";
+  await img.decode().catch(() => {});
+  if (img.naturalWidth) { const w = 560; x.drawImage(img, 64, 64, w, w * img.naturalHeight / img.naturalWidth); }
+  const F = '400 #px "Surco", sans-serif', S = '600 #px -apple-system, "Segoe UI", sans-serif';
+  x.textBaseline = "middle"; x.fillStyle = "#fff";
+  const best = list.filter((_, i) => pos[i] === 1), head = best.length === 1 ? `¡Gana ${best[0].name}!` : "¡Empate!";
+  fit(head, W - 128, 76, F); x.fillStyle = "#ffd43b"; x.fillText(head, 64, 400);
+  x.font = S.replace("#", 28); x.fillStyle = "#a9a9b5";
+  x.fillText(new Date(game.last.at).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }), 64, 468);
+  list.forEach((p, i) => {
+    const y = top + i * rowH, s = p.stats || newStats(), w = worstDecade(p);
+    x.fillStyle = "#1b1b22"; x.beginPath(); x.roundRect ? x.roundRect(64, y, W - 128, rowH - 16, 26) : x.rect(64, y, W - 128, rowH - 16); x.fill();
+    if (pos[i] === 1) { x.strokeStyle = "#ff2e93"; x.lineWidth = 4; x.stroke(); }
+    x.textAlign = "center"; x.fillStyle = p.color || cols[(i * 3 + 7) % 8]; x.font = F.replace("#", 50); x.fillText(String(pos[i]), 124, y + 58);
+    x.textAlign = "left"; x.fillStyle = "#fff"; fit(p.name, 600, 40, S.replace("600", "800")); x.fillText(p.name, 184, y + 40);
+    const t = s.n ? `${pct(s.hits, s.n)} % de aciertos` + (w ? ` · se le resisten los ${decadeName(w)}` : " · sin un solo fallo") : "";
+    x.fillStyle = "#a9a9b5"; fit(t, 640, 26, S); x.fillText(t, 184, y + 82);
+    x.textAlign = "right"; x.fillStyle = "#ffd43b"; x.font = F.replace("#", 58); x.fillText(String(p.cards), W - 100, y + 60);
+    x.textAlign = "left";
+  });
+  x.font = S.replace("#", 26); x.fillStyle = "#a9a9b5"; x.fillText("Tarjetas conseguidas en la línea del tiempo", 64, H - 62);
+  return new Promise((r) => c.toBlob(r, "image/png"));
+}
+async function shareSummary() {
+  const blob = summaryBlob || (summaryBlob = await drawSummary());
+  const file = new File([blob], "mi-epoca-partida.png", { type: "image/png" });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if (e.name === "AbortError") return; }
+  const img = $("#sumImg");                       // sin menú de compartir: se enseña para guardarla
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(blob); img.hidden = false;
+  img.scrollIntoView({ block: "center" });
+  toast("Mantén pulsada la imagen para guardarla o compartirla.", 4000);
+}
+$("#btnShareSummary").addEventListener("click", shareSummary);
+$("#btnRematch").addEventListener("click", startGame);
+$("#btnLast").addEventListener("click", () => openSummary());
+$("#btnSumClose").addEventListener("click", () => { $("#sumImg").hidden = true; renderGame(); show("game"); });
+
+// ------------------------------------------------------------------ pantalla siempre encendida
+// Durante la partida o mientras suena una canción, el iPhone no se bloquea. Tras 15 min sin tocar nada, vuelve a lo normal.
+let wake = null, wakeBusy = false, lastTouch = Date.now();
+async function keepAwake() {
+  if (!navigator.wakeLock || wakeBusy) return;
+  const screen = document.querySelector(".screen.active")?.id;
+  const want = !document.hidden && Date.now() - lastTouch < 15 * 60e3 && (gameActive() || ["playing", "scanner"].includes(screen));
+  if (want === !!wake) return;
+  wakeBusy = true;
+  try {
+    if (want) {
+      const w = await navigator.wakeLock.request("screen");
+      w.addEventListener("release", () => { if (wake === w) wake = null; });
+      wake = w;
+    } else { const w = wake; wake = null; await w.release(); }
+  } catch { /* con poca batería iOS puede negarse: se reintenta en el siguiente toque */ }
+  wakeBusy = false;
+}
+document.addEventListener("pointerdown", () => { lastTouch = Date.now(); keepAwake(); }, { passive: true });
+document.addEventListener("visibilitychange", keepAwake);
+setInterval(keepAwake, 30000);
 
 // ------------------------------------------------------------------ historial y cartas ya salidas
 function normTxt(t) { return (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, ""); }
@@ -847,7 +1131,7 @@ $("#btnShareClose").addEventListener("click", () => show("home"));
 $("#btnNativeShare").addEventListener("click", nativeShare);
 $("#btnCopyLink").addEventListener("click", copyLink);
 $("#btnScan").addEventListener("click", startScan);
-$("#btnNext").addEventListener("click", () => (current?.free && freeActive() ? freeNext() : startScan()));
+$("#btnNext").addEventListener("click", () => ((current?.free || current?.card?.free) && freeActive() ? freeNext() : startScan()));
 $("#btnScanClose").addEventListener("click", () => { stopScan(); show(current ? "playing" : "home"); });
 $("#btnManual").addEventListener("click", () => {
   const t = prompt("Pega el enlace del QR:");
@@ -874,6 +1158,7 @@ $("#btnReveal").addEventListener("click", () => {
   const r = $("#reveal");
   r.hidden = !r.hidden;
   $("#btnReveal").textContent = r.hidden ? "Revelar canción" : "Ocultar";
+  if (turn && !turn.revealed && !r.hidden) { turn.revealed = true; renderTurn(); }
   $("#rArtist").textContent = m.artist;
   $("#rTitle").textContent = m.title;
   $("#rYear").textContent = current.card?.free
@@ -892,8 +1177,8 @@ $("#btnPlayPause").addEventListener("click", async () => {
     } else audio.pause();
   } catch (e) { toast(e.code === "NO_DEVICE" ? "Abre Spotify en el móvil y vuelve a probar." : e.message); }
 });
-$("#btnRetry").addEventListener("click", () => current && handleCode(current.card));
-$("#btnUsePreview").addEventListener("click", () => current && handleCode(current.card, "preview"));
+$("#btnRetry").addEventListener("click", () => { if (current) { keepTurn = true; handleCode(current.card, getMode()); } });
+$("#btnUsePreview").addEventListener("click", () => { if (current) { keepTurn = true; handleCode(current.card, "preview"); } });
 audio.addEventListener("play", () => current?.engine === "preview" && setPlaying(true));
 audio.addEventListener("pause", () => current?.engine === "preview" && setPlaying(false));
 audio.addEventListener("ended", () => { setPlaying(false); $("#playSub").textContent = "Fin del fragmento"; });
